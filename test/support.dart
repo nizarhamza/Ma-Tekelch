@@ -33,6 +33,20 @@ Future<void> loadFonts() async {
     roboto.addFont(read('Roboto-$w.ttf'));
   }
   await roboto.load();
+  for (final (family, files) in [
+    ('Figtree', ['Figtree-Regular', 'Figtree-Medium', 'Figtree-Bold']),
+    ('SourceSerif4', ['SourceSerif4-Regular', 'SourceSerif4-SemiBold']),
+  ]) {
+    final loader = FontLoader(family);
+    for (final f in files) {
+      loader.addFont(
+        Future.value(
+          ByteData.sublistView(File('assets/fonts/$f.ttf').readAsBytesSync()),
+        ),
+      );
+    }
+    await loader.load();
+  }
   await (FontLoader(
     'MaterialIcons',
   )..addFont(read('MaterialIcons-Regular.otf'))).load();

@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../game/cards.dart';
 import '../session/session.dart';
-import 'card_widgets.dart';
+import 'panels.dart';
 import 'strings.dart';
 import 'table_view.dart';
 import 'theme.dart';
@@ -122,7 +121,7 @@ class _Notice extends StatelessWidget {
           Text(
             text,
             textAlign: TextAlign.center,
-            style: context.text.titleMedium,
+            style: context.text.headlineSmall,
           ),
           const SizedBox(height: AppTokens.lg),
           OutlinedButton(
@@ -159,55 +158,61 @@ class _Lobby extends StatelessWidget {
           ),
         ),
         const SizedBox(height: AppTokens.base),
-        Text(s.shareCode, style: context.text.titleMedium),
-        const SizedBox(height: AppTokens.sm),
-        Row(
-          children: [
-            Expanded(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: SelectableText(
-                  session.code ?? '',
-                  style: context.text.displayMedium!.copyWith(
-                    letterSpacing: 6,
-                    color: context.colors.primary,
+        Text(s.shareCode, style: context.text.headlineSmall),
+        const SizedBox(height: AppTokens.base),
+        Panel(
+          child: Row(
+            children: [
+              Expanded(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: SelectableText(
+                    session.code ?? '',
+                    style: context.text.displayMedium!.copyWith(
+                      letterSpacing: 6,
+                      color: context.colors.primary,
+                    ),
                   ),
                 ),
               ),
-            ),
-            IconButton(
-              tooltip: s.copyCode,
-              icon: const Icon(Icons.copy_rounded),
-              onPressed: () {
-                Clipboard.setData(ClipboardData(text: session.code ?? ''));
-                ScaffoldMessenger.of(
-                  context,
-                ).showSnackBar(SnackBar(content: Text(s.copied)));
-              },
-            ),
-          ],
+              IconButton(
+                tooltip: s.copyCode,
+                icon: const Icon(Icons.copy_rounded),
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: session.code ?? ''));
+                  ScaffoldMessenger.of(
+                    context,
+                  ).showSnackBar(SnackBar(content: Text(s.copied)));
+                },
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: AppTokens.lg),
-        for (final seat in session.seats)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(
-              seat.kind == SeatKind.open
-                  ? Icons.event_seat_outlined
-                  : Icons.person_rounded,
-              color: seat.kind == SeatKind.open
-                  ? context.colors.outline
-                  : context.colors.primary,
-            ),
-            title: Text(
-              seat.kind == SeatKind.open ? s.openSeat : seat.name,
-              style: seat.kind == SeatKind.open
-                  ? muted
-                  : context.text.titleMedium,
+        for (final seat in session.seats) ...[
+          Panel(
+            padding: EdgeInsets.zero,
+            child: ListTile(
+              leading: Icon(
+                seat.kind == SeatKind.open
+                    ? Icons.event_seat_outlined
+                    : Icons.person_rounded,
+                color: seat.kind == SeatKind.open
+                    ? context.colors.outline
+                    : context.colors.primary,
+              ),
+              title: Text(
+                seat.kind == SeatKind.open ? s.openSeat : seat.name,
+                style: seat.kind == SeatKind.open
+                    ? muted
+                    : context.text.titleMedium,
+              ),
             ),
           ),
-        const SizedBox(height: AppTokens.lg),
+          const SizedBox(height: AppTokens.sm),
+        ],
+        const SizedBox(height: AppTokens.base),
         if (session is HostSession) ...[
           FilledButton(onPressed: session.start, child: Text(s.start)),
           const SizedBox(height: AppTokens.sm),
@@ -218,45 +223,3 @@ class _Lobby extends StatelessWidget {
     );
   }
 }
-
-void showRules(BuildContext context) => showModalBottomSheet<void>(
-  context: context,
-  isScrollControlled: true,
-  showDragHandle: true,
-  useSafeArea: true,
-  constraints: const BoxConstraints(maxWidth: 520),
-  builder: (context) {
-    final s = Strings.of(context);
-    return DraggableScrollableSheet(
-      expand: false,
-      initialChildSize: 0.85,
-      maxChildSize: 0.95,
-      builder: (context, controller) => ListView(
-        controller: controller,
-        padding: const EdgeInsets.fromLTRB(
-          AppTokens.lg,
-          0,
-          AppTokens.lg,
-          AppTokens.xl,
-        ),
-        children: [
-          Text(s.rules, style: context.text.headlineSmall),
-          for (final (title, body) in s.ruleSections) ...[
-            const SizedBox(height: AppTokens.base),
-            Text(title, style: context.text.titleMedium),
-            const SizedBox(height: AppTokens.xs),
-            Text(body, style: context.text.bodyLarge),
-          ],
-          const SizedBox(height: AppTokens.base),
-          for (final m in GameMode.values)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: ModeIcon(m),
-              title: Text(s.mode(m)),
-              subtitle: Text(s.modeHint(m)),
-            ),
-        ],
-      ),
-    );
-  },
-);

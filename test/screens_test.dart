@@ -22,8 +22,15 @@ void main() {
       RepaintBoundary(key: shotKey, child: YakelApp(settings)),
     );
     expect(find.text('Ma Tekelch'), findsOneWidget);
+    await tester.pumpAndSettle();
     await shoot(tester, 'home');
+    await tester.tap(find.text('Réglages'));
+    await tester.pump();
     await tester.enterText(find.byType(TextField), 'Hamma');
+    await shoot(tester, 'settings');
+    await tester.tap(find.text('Home'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Hamma'), findsOneWidget);
     await tester.tap(find.text('El3ab m3a 3 bots'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
@@ -35,6 +42,7 @@ void main() {
     await tester.tap(find.text('Okhrej'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Kammel el partie'), findsOneWidget);
+    await shoot(tester, 'home-saved');
     await tester.tap(find.textContaining('Kammel el partie'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));

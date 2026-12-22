@@ -34,57 +34,108 @@ class _SuitPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     canvas.scale(size.width / 100, size.height / 100);
-    canvas.drawPath(_path(suit), Paint()..color = color);
-  }
-
-  static Path _path(Suit suit) {
-    final p = Path();
-    void stem() => p
-      ..moveTo(47, 60)
-      ..quadraticBezierTo(47, 84, 32, 95)
-      ..lineTo(68, 95)
-      ..quadraticBezierTo(53, 84, 53, 60)
-      ..close();
-    switch (suit) {
-      case Suit.hearts:
-        p
-          ..moveTo(50, 94)
-          ..cubicTo(38, 78, 5, 60, 5, 33)
-          ..cubicTo(5, 4, 41, 2, 50, 28)
-          ..cubicTo(59, 2, 95, 4, 95, 33)
-          ..cubicTo(95, 60, 62, 78, 50, 94)
-          ..close();
-      case Suit.diamonds:
-        p
-          ..moveTo(50, 3)
-          ..quadraticBezierTo(66, 30, 88, 50)
-          ..quadraticBezierTo(66, 70, 50, 97)
-          ..quadraticBezierTo(34, 70, 12, 50)
-          ..quadraticBezierTo(34, 30, 50, 3)
-          ..close();
-      case Suit.spades:
-        p
-          ..moveTo(50, 4)
-          ..cubicTo(62, 22, 94, 38, 94, 60)
-          ..cubicTo(94, 84, 60, 84, 50, 64)
-          ..cubicTo(40, 84, 6, 84, 6, 60)
-          ..cubicTo(6, 38, 38, 22, 50, 4)
-          ..close();
-        stem();
-      case Suit.clubs:
-        p
-          ..addOval(Rect.fromCircle(center: const Offset(50, 26), radius: 22))
-          ..addOval(Rect.fromCircle(center: const Offset(26, 58), radius: 22))
-          ..addOval(Rect.fromCircle(center: const Offset(74, 58), radius: 22))
-          ..addRect(const Rect.fromLTRB(38, 36, 62, 66));
-        stem();
-    }
-    return p;
+    canvas.drawPath(suitPath(suit), Paint()..color = color);
   }
 
   @override
   bool shouldRepaint(_SuitPainter old) =>
       old.suit != suit || old.color != color;
+}
+
+/// A suit in a square of 100.
+Path suitPath(Suit suit) {
+  final p = Path();
+  void stem() => p
+    ..moveTo(47, 60)
+    ..quadraticBezierTo(47, 84, 32, 95)
+    ..lineTo(68, 95)
+    ..quadraticBezierTo(53, 84, 53, 60)
+    ..close();
+  switch (suit) {
+    case Suit.hearts:
+      p
+        ..moveTo(50, 94)
+        ..cubicTo(38, 78, 5, 60, 5, 33)
+        ..cubicTo(5, 4, 41, 2, 50, 28)
+        ..cubicTo(59, 2, 95, 4, 95, 33)
+        ..cubicTo(95, 60, 62, 78, 50, 94)
+        ..close();
+    case Suit.diamonds:
+      p
+        ..moveTo(50, 3)
+        ..quadraticBezierTo(66, 30, 88, 50)
+        ..quadraticBezierTo(66, 70, 50, 97)
+        ..quadraticBezierTo(34, 70, 12, 50)
+        ..quadraticBezierTo(34, 30, 50, 3)
+        ..close();
+    case Suit.spades:
+      p
+        ..moveTo(50, 4)
+        ..cubicTo(62, 22, 94, 38, 94, 60)
+        ..cubicTo(94, 84, 60, 84, 50, 64)
+        ..cubicTo(40, 84, 6, 84, 6, 60)
+        ..cubicTo(6, 38, 38, 22, 50, 4)
+        ..close();
+      stem();
+    case Suit.clubs:
+      p
+        ..addOval(Rect.fromCircle(center: const Offset(50, 26), radius: 22))
+        ..addOval(Rect.fromCircle(center: const Offset(26, 58), radius: 22))
+        ..addOval(Rect.fromCircle(center: const Offset(74, 58), radius: 22))
+        ..addRect(const Rect.fromLTRB(38, 36, 62, 66));
+      stem();
+  }
+  return p;
+}
+
+/// A crown, 100 wide and 70 high.
+Path crownPath() => Path()
+  ..moveTo(6, 18)
+  ..lineTo(28, 38)
+  ..lineTo(50, 8)
+  ..lineTo(72, 38)
+  ..lineTo(94, 18)
+  ..lineTo(85, 54)
+  ..lineTo(15, 54)
+  ..close()
+  ..addRect(const Rect.fromLTRB(16, 59, 84, 68))
+  ..addOval(Rect.fromCircle(center: const Offset(6, 13), radius: 5.5))
+  ..addOval(Rect.fromCircle(center: const Offset(50, 4), radius: 5.5))
+  ..addOval(Rect.fromCircle(center: const Offset(94, 13), radius: 5.5));
+
+/// The eight-pointed star of Tunisian tiles.
+Path starPath(Offset center, double radius) => Path()
+  ..addPolygon([
+    for (var i = 0; i < 16; i++)
+      center +
+          Offset(cos(i * pi / 8), sin(i * pi / 8)) *
+              (i.isEven ? radius : radius * 0.765),
+  ], true);
+
+class CrownIcon extends StatelessWidget {
+  const CrownIcon({super.key, required this.size, this.color});
+  final double size;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    size: Size(size, size * 0.7),
+    painter: _CrownPainter(color ?? context.colors.primary),
+  );
+}
+
+class _CrownPainter extends CustomPainter {
+  const _CrownPainter(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 100);
+    canvas.drawPath(crownPath(), Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_CrownPainter old) => old.color != color;
 }
 
 const cardRatio = 1.42;
@@ -113,9 +164,14 @@ class CardFace extends StatelessWidget {
       width: width,
       height: width * cardRatio,
       decoration: BoxDecoration(
-        color: dimmed
-            ? Color.lerp(tokens.cardFace, tokens.table, 0.45)
-            : tokens.cardFace,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            for (final c in [tokens.cardFace, tokens.cardFaceShade])
+              dimmed ? Color.lerp(c, tokens.table, 0.5)! : c,
+          ],
+        ),
         borderRadius: BorderRadius.circular(width * 0.12),
         border: Border.all(
           color: highlighted ? context.colors.primary : tokens.cardEdge,
@@ -127,9 +183,14 @@ class CardFace extends StatelessWidget {
         boxShadow: [
           BoxShadow(
             color: tokens.shadow,
-            blurRadius: 6,
-            offset: const Offset(0, 2),
+            blurRadius: 8,
+            offset: const Offset(0, 3),
           ),
+          if (highlighted)
+            BoxShadow(
+              color: context.colors.primary.withValues(alpha: 0.45),
+              blurRadius: 20,
+            ),
         ],
       ),
       // The face is a picture, so it keeps its size when text is enlarged.
@@ -149,10 +210,9 @@ class CardFace extends StatelessWidget {
                       maxLines: 1,
                       style: context.text.titleLarge!.copyWith(
                         color: color,
-                        fontSize: width * 0.36,
+                        fontSize: width * 0.38,
                         height: 1.05,
                         letterSpacing: rank.length > 1 ? -1.5 : 0,
-                        fontWeight: FontWeight.w800,
                       ),
                     ),
                   ),
@@ -164,7 +224,21 @@ class CardFace extends StatelessWidget {
             Positioned(
               right: width * 0.1,
               bottom: width * 0.1,
-              child: SuitIcon(card.suit, size: width * 0.5),
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  SuitIcon(card.suit, size: width * 0.5),
+                  // The two ranks worth points wear a crown.
+                  if (card.rank == Rank.king || card.rank == Rank.queen)
+                    Padding(
+                      padding: EdgeInsets.only(top: width * 0.02),
+                      child: CrownIcon(
+                        size: width * 0.2,
+                        color: tokens.cardFace,
+                      ),
+                    ),
+                ],
+              ),
             ),
           ],
         ),
@@ -173,7 +247,7 @@ class CardFace extends StatelessWidget {
   }
 }
 
-/// Back of a card: the eight-pointed star of Tunisian tiles.
+/// Back of a card: a gold star on black lacquer.
 class CardBack extends StatelessWidget {
   const CardBack({super.key, required this.width});
   final double width;
@@ -184,60 +258,40 @@ class CardBack extends StatelessWidget {
     return Container(
       width: width,
       height: width * cardRatio,
-      padding: EdgeInsets.all(width * 0.09),
       decoration: BoxDecoration(
-        color: tokens.cardFace,
+        color: tokens.cardBack,
         borderRadius: BorderRadius.circular(width * 0.14),
+        border: Border.all(color: context.colors.primary, width: 0.8),
         boxShadow: [BoxShadow(color: tokens.shadow, blurRadius: 3)],
       ),
-      child: CustomPaint(
-        painter: TilePainter(tokens.cardBack, tokens.cardFace, columns: 2),
-      ),
+      child: CustomPaint(painter: _StarPainter(context.colors.primary)),
     );
   }
 }
 
-class TilePainter extends CustomPainter {
-  const TilePainter(this.ground, this.star, {required this.columns});
-  final Color ground;
-  final Color star;
-  final int columns;
+class _StarPainter extends CustomPainter {
+  const _StarPainter(this.color);
+  final Color color;
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas
-      ..clipRect(Offset.zero & size)
-      ..drawRect(Offset.zero & size, Paint()..color = ground);
-    final step = size.width / columns;
-    final paint = Paint()..color = star;
-    final hole = Paint()..color = ground;
-    for (var y = step / 2; y < size.height + step / 2; y += step) {
-      for (var x = step / 2; x < size.width; x += step) {
-        final path = Path();
-        for (var i = 0; i < 16; i++) {
-          final radius = step * (i.isEven ? 0.46 : 0.34);
-          final angle = i * pi / 8;
-          final point = Offset(
-            x + radius * cos(angle),
-            y + radius * sin(angle),
-          );
-          i == 0
-              ? path.moveTo(point.dx, point.dy)
-              : path.lineTo(point.dx, point.dy);
-        }
-        canvas
-          ..drawPath(path..close(), paint)
-          ..drawCircle(Offset(x, y), step * 0.17, hole);
-      }
-    }
+    final center = size.center(Offset.zero);
+    final radius = size.shortestSide * 0.36;
+    canvas.drawPath(
+      Path.combine(
+        PathOperation.difference,
+        starPath(center, radius),
+        Path()..addOval(Rect.fromCircle(center: center, radius: radius * 0.4)),
+      ),
+      Paint()..color = color,
+    );
   }
 
   @override
-  bool shouldRepaint(TilePainter old) =>
-      old.ground != ground || old.star != star || old.columns != columns;
+  bool shouldRepaint(_StarPainter old) => old.color != color;
 }
 
-/// Small drawing that stands for a mode.
+/// Small drawing that stands for a mode, in gold on black.
 class ModeIcon extends StatelessWidget {
   const ModeIcon(this.mode, {super.key, this.size = 40});
   final GameMode mode;
@@ -247,14 +301,15 @@ class ModeIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = Strings.of(context);
     final tokens = context.tokens;
-    Widget letter(String text, Color color) => Text(
+    final gold = context.colors.primary;
+    Widget letter(String text) => Text(
       text,
       textScaler: TextScaler.noScaling,
       style: context.text.titleLarge!.copyWith(
-        color: color,
-        fontSize: size * 0.5,
+        color: gold,
+        fontSize: size * 0.52,
         height: 1,
-        fontWeight: FontWeight.w900,
+        letterSpacing: 0,
       ),
     );
     return Container(
@@ -262,30 +317,37 @@ class ModeIcon extends StatelessWidget {
       height: size,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: tokens.cardFace,
-        borderRadius: BorderRadius.circular(size * 0.22),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [tokens.table, tokens.tableEdge],
+        ),
+        borderRadius: BorderRadius.circular(size * 0.28),
+        border: Border.all(color: context.colors.outline),
       ),
       child: switch (mode) {
-        GameMode.dineri => SuitIcon(Suit.diamonds, size: size * 0.62),
+        GameMode.dineri => SuitIcon(
+          Suit.diamonds,
+          size: size * 0.56,
+          color: gold,
+        ),
         GameMode.king => Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            letter(s.rank(Rank.king), tokens.redSuit),
-            SuitIcon(Suit.hearts, size: size * 0.36),
+            letter(s.rank(Rank.king)),
+            SizedBox(width: size * 0.03),
+            SuitIcon(Suit.hearts, size: size * 0.3, color: gold),
           ],
         ),
-        GameMode.dames => letter(s.rank(Rank.queen), tokens.blackSuit),
+        GameMode.dames => letter(s.rank(Rank.queen)),
         GameMode.last => Icon(
           Icons.flag_rounded,
-          size: size * 0.66,
-          color: tokens.cardBack,
+          size: size * 0.58,
+          color: gold,
         ),
-        GameMode.generale => Padding(
-          padding: EdgeInsets.all(size * 0.14),
-          child: CustomPaint(
-            size: Size.infinite,
-            painter: TilePainter(tokens.cardFace, tokens.redSuit, columns: 1),
-          ),
+        GameMode.generale => SizedBox.square(
+          dimension: size * 0.82,
+          child: CustomPaint(painter: _StarPainter(gold)),
         ),
       },
     );

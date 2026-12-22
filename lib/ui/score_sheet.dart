@@ -34,12 +34,19 @@ class ResultPanel extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.all(AppTokens.base),
           decoration: BoxDecoration(
-            color: context.colors.surface,
-            borderRadius: BorderRadius.circular(AppTokens.radius),
+            color: context.tokens.panelBottom,
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: context.tokens.hairline),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (over) ...[
+                const Center(
+                  child: ExcludeSemantics(child: CrownIcon(size: 44)),
+                ),
+                const SizedBox(height: AppTokens.sm),
+              ],
               Text(
                 title,
                 textAlign: TextAlign.center,
@@ -172,7 +179,7 @@ class _ScoreTable extends StatelessWidget {
         AppTokens.xl,
       ),
       children: [
-        Text(s.scores, style: context.text.headlineSmall),
+        Text(s.scores, style: context.text.headlineMedium),
         const SizedBox(height: AppTokens.md),
         row(
           const SizedBox(),

@@ -8,7 +8,7 @@ import '../game/cards.dart';
 import '../game/engine.dart';
 import '../session/session.dart';
 import 'card_widgets.dart';
-import 'game_screen.dart';
+import 'rules_view.dart';
 import 'score_sheet.dart';
 import 'strings.dart';
 import 'theme.dart';
@@ -102,9 +102,10 @@ class _TableViewState extends State<TableView> {
             decoration: BoxDecoration(
               gradient: RadialGradient(
                 colors: [tokens.table, tokens.tableEdge],
-                radius: 1.1,
+                radius: 0.95,
               ),
-              borderRadius: BorderRadius.circular(AppTokens.lg),
+              borderRadius: BorderRadius.circular(28),
+              border: Border.all(color: tokens.hairline),
             ),
             child: Column(
               children: [
@@ -126,27 +127,36 @@ class _TableViewState extends State<TableView> {
                   ],
                 ),
                 Expanded(
-                  child: AnimatedSwitcher(
-                    duration: context.motion(220),
-                    child: switch (view.phase) {
-                      Phase.choosing when view.myChoice => _ModePicker(
-                        session,
-                        key: const ValueKey('pick'),
+                  child: CustomPaint(
+                    painter:
+                        view.phase == Phase.playing ||
+                            view.phase == Phase.trickDone
+                        ? _TableRing(context.colors.primary)
+                        : null,
+                    child: SizedBox.expand(
+                      child: AnimatedSwitcher(
+                        duration: context.motion(220),
+                        child: switch (view.phase) {
+                          Phase.choosing when view.myChoice => _ModePicker(
+                            session,
+                            key: const ValueKey('pick'),
+                          ),
+                          Phase.choosing => _Waiting(
+                            view,
+                            key: const ValueKey('wait'),
+                          ),
+                          Phase.playing || Phase.trickDone => TrickArea(
+                            view,
+                            key: const ValueKey('trick'),
+                          ),
+                          Phase.roundDone || Phase.gameDone => ResultPanel(
+                            session,
+                            key: const ValueKey('result'),
+                            onHome: widget.onLeave,
+                          ),
+                        },
                       ),
-                      Phase.choosing => _Waiting(
-                        view,
-                        key: const ValueKey('wait'),
-                      ),
-                      Phase.playing || Phase.trickDone => TrickArea(
-                        view,
-                        key: const ValueKey('trick'),
-                      ),
-                      Phase.roundDone || Phase.gameDone => ResultPanel(
-                        session,
-                        key: const ValueKey('result'),
-                        onHome: widget.onLeave,
-                      ),
-                    },
+                    ),
                   ),
                 ),
               ],
@@ -189,6 +199,36 @@ class _TableViewState extends State<TableView> {
   }
 }
 
+/// The gold ring of the home screen, inlaid in the table.
+class _TableRing extends CustomPainter {
+  const _TableRing(this.gold);
+  final Color gold;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    final radius = size.shortestSide * 0.48;
+    final paint = Paint()..style = PaintingStyle.stroke;
+    canvas
+      ..drawCircle(
+        center,
+        radius,
+        paint
+          ..strokeWidth = 1.2
+          ..color = gold.withValues(alpha: 0.28),
+      )
+      ..drawPath(
+        starPath(center, radius * 0.62),
+        paint
+          ..strokeWidth = 1
+          ..color = gold.withValues(alpha: 0.16),
+      );
+  }
+
+  @override
+  bool shouldRepaint(_TableRing old) => old.gold != gold;
+}
+
 class _Header extends StatelessWidget {
   const _Header(this.session, {required this.onLeave});
   final GameSession session;
@@ -223,7 +263,7 @@ class _Header extends StatelessWidget {
                   mode == null ? s.round(view.roundNumber) : s.mode(mode),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: context.text.titleMedium,
+                  style: context.text.titleLarge,
                 ),
                 if (mode != null || session.code != null)
                   Text(
@@ -275,12 +315,19 @@ class PlayerBadge extends StatelessWidget {
       duration: context.motion(180),
       padding: const EdgeInsets.all(AppTokens.sm),
       decoration: BoxDecoration(
-        color: colors.surface,
+        color: context.tokens.panelBottom,
         borderRadius: BorderRadius.circular(AppTokens.radius),
         border: Border.all(
-          color: active ? colors.primary : colors.outlineVariant,
-          width: 2,
+          color: active ? colors.primary : context.tokens.hairline,
+          width: 1.5,
         ),
+        boxShadow: [
+          if (active)
+            BoxShadow(
+              color: colors.primary.withValues(alpha: 0.3),
+              blurRadius: 16,
+            ),
+        ],
       ),
       child: MergeSemantics(
         child: Column(
@@ -433,7 +480,7 @@ class _ModePicker extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: AppTokens.sm),
         child: Column(
           children: [
-            Text(s.chooseMode, style: context.text.titleMedium),
+            Text(s.chooseMode, style: context.text.headlineSmall),
             const SizedBox(height: AppTokens.sm),
             for (final m in GameMode.values)
               Padding(
@@ -441,8 +488,11 @@ class _ModePicker extends StatelessWidget {
                 child: Opacity(
                   opacity: left.contains(m) ? 1 : 0.45,
                   child: Material(
-                    color: colors.surfaceContainer,
-                    borderRadius: BorderRadius.circular(AppTokens.radius),
+                    color: context.tokens.panelBottom,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(AppTokens.radius),
+                      side: BorderSide(color: context.tokens.hairline),
+                    ),
                     clipBehavior: Clip.antiAlias,
                     child: InkWell(
                       onTap: left.contains(m)

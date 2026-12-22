@@ -1,13 +1,23 @@
 import 'dart:math';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../game/cards.dart';
+import '../game/engine.dart';
 import '../session/session.dart';
 import '../session/transport.dart';
 import '../settings.dart';
+import '../stats.dart';
 import 'card_widgets.dart';
 import 'game_screen.dart';
+import 'hero_art.dart';
+import 'panels.dart';
+import 'rules_view.dart';
+import 'score_chart.dart';
+import 'settings_view.dart';
+import 'stats_view.dart';
 import 'strings.dart';
 import 'theme.dart';
 
@@ -21,23 +31,29 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   Settings get settings => widget.settings;
-  late final _name = TextEditingController(text: settings.name);
+  int _tab = 0;
 
-  @override
-  void dispose() {
-    _name.dispose();
-    super.dispose();
-  }
+  static const _settingsTab = 3;
 
   String _playerName(Strings s, {bool online = false}) {
-    final typed = _name.text.trim();
+    final typed = settings.name.trim();
     if (typed.isNotEmpty) return cleanName(typed);
     // Friends would read "You" as themselves.
     return online ? s.guestName(10 + Random().nextInt(90)) : s.you;
   }
 
   Future<void> _open(GameSession session) async {
-    FocusScope.of(context).unfocus();
+    // Finished games go to the statistics, whoever hosts them.
+    void record() {
+      final view = session.view;
+      if (view == null || view.phase != Phase.gameDone) return;
+      session.removeListener(record);
+      settings.addGame(
+        GameRecord.of(view, online: session.code != null, date: clock.now()),
+      );
+    }
+
+    session.addListener(record);
     await Navigator.of(
       context,
     ).push(MaterialPageRoute<void>(builder: (_) => GameScreen(session)));
@@ -119,130 +135,650 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final s = Strings.of(context);
-    final saved = settings.savedGame;
-    final canResume =
-        saved != null && (saved['code'] == null || OnlineConfig.isReady);
-    const gap = SizedBox(height: AppTokens.md);
-    return Scaffold(
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(AppTokens.lg),
-          children: [
-            const _Banner(),
-            const SizedBox(height: AppTokens.lg),
-            Text('Ma Tekelch', style: context.text.displayMedium),
-            Text(
-              s.tagline,
-              style: context.text.bodyLarge!.copyWith(
-                color: context.colors.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: AppTokens.lg),
-            TextField(
-              controller: _name,
-              onChanged: settings.setName,
-              textCapitalization: TextCapitalization.words,
-              inputFormatters: [LengthLimitingTextInputFormatter(14)],
-              decoration: InputDecoration(labelText: s.yourName),
-            ),
-            const SizedBox(height: AppTokens.base),
-            if (canResume) ...[
-              FilledButton(
-                onPressed: _resume,
-                child: Text(
-                  '${s.resume}  (${s.resumeRound(_savedRound(saved))})',
-                  textAlign: TextAlign.center,
-                ),
-              ),
-              gap,
-              OutlinedButton(
-                onPressed: () => _playBots(s),
-                child: Text(s.playBots),
-              ),
-            ] else
-              FilledButton(
-                onPressed: () => _playBots(s),
-                child: Text(s.playBots),
-              ),
-            const SizedBox(height: AppTokens.lg),
-            Text(s.withFriends, style: context.text.titleMedium),
-            gap,
-            Row(
+    return PopScope(
+      // Back returns to the first tab before it closes the app.
+      canPop: _tab == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) setState(() => _tab = 0);
+      },
+      child: Scaffold(
+        body: SafeArea(
+          bottom: false,
+          child: ListenableBuilder(
+            listenable: settings,
+            builder: (context, _) => IndexedStack(
+              index: _tab,
               children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: OnlineConfig.isReady
-                        ? () => _createRoom(s)
-                        : null,
-                    child: Text(s.createRoom, textAlign: TextAlign.center),
-                  ),
+                _HomeTab(
+                  settings,
+                  onPlay: () => _playBots(s),
+                  onResume: _resume,
+                  onCreate: () => _createRoom(s),
+                  onJoin: () => _joinRoom(s),
+                  onProfile: () => setState(() => _tab = _settingsTab),
                 ),
-                const SizedBox(width: AppTokens.md),
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: OnlineConfig.isReady ? () => _joinRoom(s) : null,
-                    child: Text(s.joinRoom, textAlign: TextAlign.center),
-                  ),
-                ),
+                StatsView(settings),
+                const RulesView(),
+                SettingsView(settings),
               ],
             ),
-            if (!OnlineConfig.isReady) ...[
-              const SizedBox(height: AppTokens.sm),
-              Text(
-                s.onlineMissing,
-                style: context.text.bodyMedium!.copyWith(
-                  color: context.colors.onSurfaceVariant,
-                ),
-              ),
-            ],
-            const SizedBox(height: AppTokens.lg),
-            SegmentedButton<AppLanguage>(
-              showSelectedIcon: false,
-              segments: [
-                for (final l in AppLanguage.values)
-                  ButtonSegment(value: l, label: Text(l.label)),
-              ],
-              selected: {settings.language},
-              onSelectionChanged: (v) => settings.setLanguage(v.single),
-            ),
-            gap,
-            TextButton.icon(
-              onPressed: () => showRules(context),
-              icon: const Icon(Icons.menu_book_rounded),
-              label: Text(s.rules),
-            ),
-          ],
+          ),
+        ),
+        bottomNavigationBar: _BottomBar(
+          selected: _tab,
+          onSelect: (tab) {
+            FocusScope.of(context).unfocus();
+            setState(() => _tab = tab);
+          },
         ),
       ),
     );
   }
+}
 
-  static int _savedRound(Map<String, dynamic> saved) {
-    final done = ((saved['engine'] as Map)['history'] as List).length;
-    return done >= 20 ? 20 : done + 1;
+class _HomeTab extends StatelessWidget {
+  const _HomeTab(
+    this.settings, {
+    required this.onPlay,
+    required this.onResume,
+    required this.onCreate,
+    required this.onJoin,
+    required this.onProfile,
+  });
+
+  final Settings settings;
+  final VoidCallback onPlay, onResume, onCreate, onJoin, onProfile;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Strings.of(context);
+    final saved = settings.savedGame;
+    final canResume =
+        saved != null && (saved['code'] == null || OnlineConfig.isReady);
+    final friends = [
+      _FriendTile(
+        icon: Icons.add_rounded,
+        title: s.createRoom,
+        hint: s.createHint,
+        onTap: OnlineConfig.isReady ? onCreate : null,
+      ),
+      _FriendTile(
+        icon: Icons.login_rounded,
+        title: s.joinRoom,
+        hint: s.joinHint,
+        onTap: OnlineConfig.isReady ? onJoin : null,
+      ),
+    ];
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(
+        AppTokens.base,
+        AppTokens.sm,
+        AppTokens.base,
+        AppTokens.lg,
+      ),
+      children: [
+        _Hero(
+          settings,
+          onPlay: onPlay,
+          onResume: canResume ? onResume : null,
+          onProfile: onProfile,
+        ),
+        if (canResume) ...[
+          SectionLabel(s.inProgress),
+          _SavedGame(saved, onTap: onResume),
+        ],
+        SectionLabel(s.withFriends),
+        if (AppTokens.stacked(context)) ...[
+          friends[0],
+          const SizedBox(height: AppTokens.md),
+          friends[1],
+        ] else
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: friends[0]),
+                const SizedBox(width: AppTokens.md),
+                Expanded(child: friends[1]),
+              ],
+            ),
+          ),
+        if (!OnlineConfig.isReady) ...[
+          const SizedBox(height: AppTokens.sm),
+          Text(
+            s.onlineMissing,
+            style: context.text.bodyMedium!.copyWith(
+              color: context.colors.onSurfaceVariant,
+            ),
+          ),
+        ],
+        SectionLabel(s.yourProgress),
+        if (settings.stats.isEmpty)
+          const NoStats()
+        else
+          _Progress(settings.stats),
+        SectionLabel(s.theModes),
+        const _ModeCarousel(),
+      ],
+    );
   }
 }
 
-/// A strip of tiles, like the ones around a Tunisian doorway.
-class _Banner extends StatelessWidget {
-  const _Banner();
+/// Name of the game, headline, the king of hearts and the way to play.
+class _Hero extends StatelessWidget {
+  const _Hero(
+    this.settings, {
+    required this.onPlay,
+    required this.onResume,
+    required this.onProfile,
+  });
+
+  final Settings settings;
+  final VoidCallback onPlay, onProfile;
+
+  /// Null without an unfinished game.
+  final VoidCallback? onResume;
 
   @override
-  Widget build(BuildContext context) => ClipRRect(
-    borderRadius: BorderRadius.circular(AppTokens.radius),
-    child: AspectRatio(
-      aspectRatio: 9 / 2,
-      child: ExcludeSemantics(
-        child: CustomPaint(
-          painter: TilePainter(
-            context.tokens.cardBack,
-            context.tokens.cardFace,
-            columns: 9,
+  Widget build(BuildContext context) {
+    final s = Strings.of(context);
+    final colors = context.colors;
+    final name = settings.name.trim();
+    final hour = clock.now().hour;
+    final greeting = hour >= 18 || hour < 5 ? s.goodEvening : s.goodDay;
+    final (first, second) = s.headline;
+    final large = AppTokens.largeText(context);
+    return LayoutBuilder(
+      builder: (context, box) {
+        final art = min(box.maxWidth * 0.59, 300.0);
+        return Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Positioned(
+              top: AppTokens.xl,
+              right: -AppTokens.base,
+              // Large text needs the room, so the picture steps back.
+              child: Opacity(
+                opacity: large ? 0.3 : 1,
+                child: HeroArt(width: art),
+              ),
+            ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Ma Tekelch',
+                        style: context.text.titleLarge!.copyWith(
+                          color: colors.primary,
+                        ),
+                      ),
+                    ),
+                    _Avatar(name, onTap: onProfile),
+                  ],
+                ),
+                const SizedBox(height: AppTokens.lg),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        name.isEmpty ? greeting : '$greeting, $name',
+                        style: context.text.bodyMedium!.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: AppTokens.sm),
+                    const ExcludeSemantics(child: CrownIcon(size: 16)),
+                  ],
+                ),
+                const SizedBox(height: AppTokens.sm),
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: large ? box.maxWidth : box.maxWidth * 0.56,
+                  ),
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(text: '$first\n'),
+                        TextSpan(
+                          text: second,
+                          style: TextStyle(color: colors.primary),
+                        ),
+                      ],
+                    ),
+                    style: context.text.displaySmall,
+                  ),
+                ),
+                const SizedBox(height: AppTokens.md),
+                Text(
+                  s.heroHint,
+                  style: context.text.bodyMedium!.copyWith(
+                    color: colors.onSurfaceVariant,
+                    height: 1.5,
+                  ),
+                ),
+                const SizedBox(height: AppTokens.xl),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: FilledButton(
+                        onPressed: onResume ?? onPlay,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                onResume == null ? s.playBots : s.resume,
+                              ),
+                            ),
+                            const SizedBox(width: AppTokens.md),
+                            const Icon(Icons.arrow_forward_rounded, size: 20),
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (onResume != null) ...[
+                      const SizedBox(width: AppTokens.md),
+                      IconButton.outlined(
+                        tooltip: s.newGame,
+                        onPressed: onPlay,
+                        style: IconButton.styleFrom(
+                          minimumSize: const Size.square(52),
+                          foregroundColor: colors.primary,
+                          backgroundColor: colors.surface,
+                          side: BorderSide(color: colors.outline),
+                        ),
+                        icon: const Icon(Icons.replay_rounded),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// First letter of the name. Opens the settings, where the name is changed.
+class _Avatar extends StatelessWidget {
+  const _Avatar(this.name, {required this.onTap});
+  final String name;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: Strings.of(context).yourName,
+    onPressed: onTap,
+    style: IconButton.styleFrom(
+      minimumSize: const Size.square(48),
+      foregroundColor: context.colors.primary,
+      backgroundColor: context.tokens.panelTop,
+      side: BorderSide(color: context.colors.outline),
+    ),
+    icon: name.isEmpty
+        ? const Icon(Icons.person_outline_rounded)
+        : Text(
+            name.characters.first.toUpperCase(),
+            textScaler: TextScaler.noScaling,
+            style: context.text.titleLarge!.copyWith(
+              color: context.colors.primary,
+            ),
           ),
+  );
+}
+
+/// Where the unfinished game stands.
+class _SavedGame extends StatelessWidget {
+  const _SavedGame(this.saved, {required this.onTap});
+  final Map<String, dynamic> saved;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Strings.of(context);
+    final view = GameEngine.fromJson(
+      (saved['engine'] as Map).cast<String, dynamic>(),
+    ).viewFor(HostSession.mySeat);
+    final totals = view.liveScores;
+    final mine = totals[view.seat];
+    final place = 1 + totals.where((t) => t < mine).length;
+    return Panel(
+      onTap: onTap,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  s.resumeRound(view.roundNumber),
+                  style: context.text.titleLarge,
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, color: context.colors.primary),
+            ],
+          ),
+          const SizedBox(height: AppTokens.sm),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(3),
+            child: LinearProgressIndicator(
+              value: view.history.length / GameEngine.totalRounds,
+              minHeight: 6,
+              backgroundColor: context.colors.outlineVariant,
+            ),
+          ),
+          const SizedBox(height: AppTokens.md),
+          Row(
+            children: [
+              Expanded(child: Figure(s.yourScore, '$mine')),
+              Expanded(child: Figure(s.yourPlace, s.place(place))),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FriendTile extends StatelessWidget {
+  const _FriendTile({
+    required this.icon,
+    required this.title,
+    required this.hint,
+    required this.onTap,
+  });
+  final IconData icon;
+  final String title, hint;
+
+  /// Null while online play is not set up.
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    enabled: onTap != null,
+    child: Opacity(
+      opacity: onTap == null ? 0.5 : 1,
+      child: Panel(
+        onTap: onTap,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, color: context.colors.primary, size: 26),
+            const SizedBox(height: AppTokens.md),
+            Text(title, style: context.text.titleMedium),
+            const SizedBox(height: 2),
+            Text(
+              hint,
+              style: context.text.bodySmall!.copyWith(
+                color: context.colors.onSurfaceVariant,
+              ),
+            ),
+          ],
         ),
       ),
     ),
   );
+}
+
+/// Average with its curve, share of wins, and the two counts.
+class _Progress extends StatelessWidget {
+  const _Progress(this.stats);
+  final Stats stats;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Strings.of(context);
+    final average = Panel(
+      padding: const EdgeInsets.all(AppTokens.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Figure(s.averageScore, '${stats.average}'),
+          const SizedBox(height: AppTokens.sm),
+          SizedBox(height: 52, child: ScoreSparkline(stats.latest(12))),
+        ],
+      ),
+    );
+    final ring = Panel(
+      padding: const EdgeInsets.all(AppTokens.sm),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 140),
+          child: WinRing(stats.winRate, label: s.winRate.replaceAll('% ', '')),
+        ),
+      ),
+    );
+    Widget count(String label, int value) => Panel(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppTokens.md,
+        vertical: AppTokens.sm,
+      ),
+      child: SizedBox(width: double.infinity, child: Figure(label, '$value')),
+    );
+    if (AppTokens.stacked(context)) {
+      const gap = SizedBox(height: AppTokens.md);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          average,
+          gap,
+          ring,
+          gap,
+          count(s.games, stats.played),
+          gap,
+          count(s.best, stats.best),
+        ],
+      );
+    }
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(flex: 11, child: average),
+          const SizedBox(width: AppTokens.sm),
+          Expanded(flex: 10, child: ring),
+          const SizedBox(width: AppTokens.sm),
+          Expanded(
+            flex: 9,
+            child: Column(
+              children: [
+                Expanded(child: count(s.games, stats.played)),
+                const SizedBox(height: AppTokens.sm),
+                Expanded(child: count(s.best, stats.best)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// What each mode punishes, one at a time.
+class _ModeCarousel extends StatefulWidget {
+  const _ModeCarousel();
+
+  @override
+  State<_ModeCarousel> createState() => _ModeCarouselState();
+}
+
+class _ModeCarouselState extends State<_ModeCarousel> {
+  int _page = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Strings.of(context);
+    final colors = context.colors;
+    return Panel(
+      padding: const EdgeInsets.only(bottom: AppTokens.md),
+      child: Column(
+        children: [
+          SizedBox(
+            height: 40 + MediaQuery.textScalerOf(context).scale(88),
+            child: PageView(
+              onPageChanged: (page) => setState(() => _page = page),
+              children: [
+                for (final m in GameMode.values)
+                  Padding(
+                    padding: const EdgeInsets.all(AppTokens.base),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                s.mode(m),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: context.text.headlineSmall,
+                              ),
+                              const SizedBox(height: AppTokens.xs),
+                              Flexible(
+                                child: Text(
+                                  s.modeHint(m),
+                                  overflow: TextOverflow.fade,
+                                  style: context.text.bodyMedium!.copyWith(
+                                    color: colors.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: AppTokens.base),
+                        ExcludeSemantics(child: ModeIcon(m, size: 72)),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          ExcludeSemantics(
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                for (var i = 0; i < GameMode.values.length; i++)
+                  AnimatedContainer(
+                    duration: context.motion(200),
+                    margin: const EdgeInsets.symmetric(horizontal: 3),
+                    width: i == _page ? 22 : 6,
+                    height: 5,
+                    decoration: BoxDecoration(
+                      color: i == _page ? colors.primary : colors.outline,
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The floating bar with the four parts of the app.
+class _BottomBar extends StatelessWidget {
+  const _BottomBar({required this.selected, required this.onSelect});
+  final int selected;
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Strings.of(context);
+    final colors = context.colors;
+    final items = [
+      (Icons.home_outlined, s.home),
+      (Icons.bar_chart_rounded, s.stats),
+      (Icons.auto_stories_outlined, s.rulesTab),
+      (Icons.tune_rounded, s.settings),
+    ];
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.fromLTRB(
+        AppTokens.base,
+        0,
+        AppTokens.base,
+        AppTokens.md,
+      ),
+      // Labels must stay on one line, so they grow only a little.
+      child: MediaQuery.withClampedTextScaling(
+        maxScaleFactor: 1.2,
+        child: Material(
+          color: context.tokens.panelTop,
+          shape: StadiumBorder(
+            side: BorderSide(color: context.tokens.hairline),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Row(
+            children: [
+              for (final (i, (icon, label)) in items.indexed)
+                Expanded(
+                  child: Semantics(
+                    button: true,
+                    selected: i == selected,
+                    child: InkWell(
+                      onTap: () => onSelect(i),
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              icon,
+                              size: 24,
+                              color: i == selected
+                                  ? colors.primary
+                                  : colors.onSurfaceVariant,
+                            ),
+                            const SizedBox(height: 2),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                label,
+                                maxLines: 1,
+                                style: context.text.bodySmall!.copyWith(
+                                  color: i == selected
+                                      ? colors.primary
+                                      : colors.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 7),
+                            AnimatedContainer(
+                              duration: context.motion(200),
+                              width: i == selected ? 32 : 0,
+                              height: 3,
+                              decoration: BoxDecoration(
+                                gradient: context.gold,
+                                borderRadius: const BorderRadius.vertical(
+                                  top: Radius.circular(3),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _CodeDialog extends StatefulWidget {

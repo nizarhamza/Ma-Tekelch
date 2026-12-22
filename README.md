@@ -52,4 +52,9 @@ This one plays a short game through your real Supabase project:
 
 - `lib/game`: rules, scoring and bots
 - `lib/session`: offline and online games, bots filling in, reconnection
-- `lib/ui`: screens, card drawings, texts in 3 languages (`strings.dart`)
+- `lib/stats.dart`: finished games and the figures computed from them. They stay
+  on the phone.
+- `lib/ui`: screens, card drawings, texts in 3 languages (`strings.dart`).
+  Colours, sizes and fonts are in `theme.dart`, the home picture in
+  `hero_art.dart`
+- `assets/fonts`: Source Serif 4 and Figtree, with their open licences
