@@ -1,0 +1,639 @@
+import 'dart:async';
+import 'dart:math';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../game/cards.dart';
+import '../game/engine.dart';
+import '../session/session.dart';
+import 'card_widgets.dart';
+import 'game_screen.dart';
+import 'score_sheet.dart';
+import 'strings.dart';
+import 'theme.dart';
+
+/// The table during a game: opponents, middle, status line and own hand.
+class TableView extends StatefulWidget {
+  const TableView(this.session, {super.key, required this.onLeave});
+  final GameSession session;
+  final VoidCallback onLeave;
+
+  @override
+  State<TableView> createState() => _TableViewState();
+}
+
+class _TableViewState extends State<TableView> {
+  String? _hintText;
+  bool _hintOnMyTurn = false;
+  Timer? _hintTimer;
+
+  GameSession get session => widget.session;
+  GameView get view => session.view!;
+
+  /// A hint is outdated as soon as the turn passes to or from this player.
+  String? get _hint => view.myTurn == _hintOnMyTurn ? _hintText : null;
+
+  @override
+  void dispose() {
+    _hintTimer?.cancel();
+    super.dispose();
+  }
+
+  void _showHint(String text) {
+    HapticFeedback.heavyImpact();
+    _hintTimer?.cancel();
+    setState(() {
+      _hintText = text;
+      _hintOnMyTurn = view.myTurn;
+    });
+    _hintTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _hintText = null);
+    });
+  }
+
+  void _tap(PlayingCard card) {
+    final s = Strings.of(context);
+    if (!view.myTurn) {
+      if (view.phase == Phase.playing) _showHint(s.notYourTurn);
+      return;
+    }
+    if (!view.playable.contains(card)) {
+      _showHint(s.mustFollow(view.trick.first.card.suit));
+      return;
+    }
+    HapticFeedback.selectionClick();
+    _hintTimer?.cancel();
+    _hintText = null;
+    session.playCard(card);
+  }
+
+  String _status(Strings s) {
+    if (session.waitingForHost) return s.waitingHost;
+    if (_hint != null) return _hint!;
+    final me = view.seat;
+    String name(int seat) => session.seats[seat].name;
+    return switch (view.phase) {
+      Phase.choosing =>
+        view.myChoice ? s.doubled : s.isChoosing(name(view.chooser)),
+      Phase.playing => view.myTurn ? s.yourTurn : s.turnOf(name(view.turn)),
+      Phase.trickDone => switch (trickWinner(view.trick)) {
+        final w when w == me => s.youEat,
+        final w => s.eats(name(w)),
+      },
+      Phase.roundDone || Phase.gameDone => '',
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Strings.of(context);
+    final tokens = context.tokens;
+    final me = view.seat;
+    final attention =
+        _hint != null || view.myTurn || view.myChoice || session.waitingForHost;
+    return Column(
+      children: [
+        _Header(session, onLeave: widget.onLeave),
+        Expanded(
+          child: Container(
+            margin: const EdgeInsets.symmetric(horizontal: AppTokens.sm),
+            padding: const EdgeInsets.all(AppTokens.sm),
+            decoration: BoxDecoration(
+              gradient: RadialGradient(
+                colors: [tokens.table, tokens.tableEdge],
+                radius: 1.1,
+              ),
+              borderRadius: BorderRadius.circular(AppTokens.lg),
+            ),
+            child: Column(
+              children: [
+                // Left, across, right, as they sit around the table.
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final step in [3, 2, 1])
+                      Expanded(
+                        child: Padding(
+                          padding: EdgeInsets.only(
+                            top: step == 2 ? 0 : AppTokens.base,
+                            left: AppTokens.xs,
+                            right: AppTokens.xs,
+                          ),
+                          child: PlayerBadge(session, (me + step) % 4),
+                        ),
+                      ),
+                  ],
+                ),
+                Expanded(
+                  child: AnimatedSwitcher(
+                    duration: context.motion(220),
+                    child: switch (view.phase) {
+                      Phase.choosing when view.myChoice => _ModePicker(
+                        session,
+                        key: const ValueKey('pick'),
+                      ),
+                      Phase.choosing => _Waiting(
+                        view,
+                        key: const ValueKey('wait'),
+                      ),
+                      Phase.playing || Phase.trickDone => TrickArea(
+                        view,
+                        key: const ValueKey('trick'),
+                      ),
+                      Phase.roundDone || Phase.gameDone => ResultPanel(
+                        session,
+                        key: const ValueKey('result'),
+                        onHome: widget.onLeave,
+                      ),
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppTokens.base,
+            AppTokens.sm,
+            AppTokens.base,
+            AppTokens.xs,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    _status(s),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.text.titleMedium!.copyWith(
+                      color: attention
+                          ? context.colors.primary
+                          : context.colors.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: AppTokens.sm),
+              _MyScore(view),
+            ],
+          ),
+        ),
+        _Hand(view, onTap: _tap),
+        const SizedBox(height: AppTokens.md),
+      ],
+    );
+  }
+}
+
+class _Header extends StatelessWidget {
+  const _Header(this.session, {required this.onLeave});
+  final GameSession session;
+  final VoidCallback onLeave;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Strings.of(context);
+    final view = session.view!;
+    final mode = view.mode;
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppTokens.xs,
+        vertical: AppTokens.xs,
+      ),
+      child: Row(
+        children: [
+          IconButton(
+            tooltip: s.leave,
+            onPressed: onLeave,
+            icon: const Icon(Icons.close_rounded),
+          ),
+          if (mode != null) ...[
+            ModeIcon(mode, size: 36),
+            const SizedBox(width: AppTokens.sm),
+          ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  mode == null ? s.round(view.roundNumber) : s.mode(mode),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.text.titleMedium,
+                ),
+                if (mode != null || session.code != null)
+                  Text(
+                    [
+                      if (mode != null) s.round(view.roundNumber),
+                      if (session.code != null) session.code!,
+                    ].join('   '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.text.bodySmall!.copyWith(
+                      color: context.colors.onSurfaceVariant,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: s.rules,
+            onPressed: () => showRules(context),
+            icon: const Icon(Icons.menu_book_rounded),
+          ),
+          IconButton(
+            tooltip: s.scores,
+            onPressed: () => showScores(context, session),
+            icon: const Icon(Icons.leaderboard_rounded),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// An opponent: name, cards left, total, and points eaten this round.
+class PlayerBadge extends StatelessWidget {
+  const PlayerBadge(this.session, this.seat, {super.key});
+  final GameSession session;
+  final int seat;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Strings.of(context);
+    final view = session.view!;
+    final player = session.seats[seat];
+    final active =
+        (view.phase == Phase.playing && view.turn == seat) ||
+        (view.phase == Phase.choosing && view.chooser == seat);
+    final colors = context.colors;
+    return AnimatedContainer(
+      duration: context.motion(180),
+      padding: const EdgeInsets.all(AppTokens.sm),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(AppTokens.radius),
+        border: Border.all(
+          color: active ? colors.primary : colors.outlineVariant,
+          width: 2,
+        ),
+      ),
+      child: MergeSemantics(
+        child: Column(
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (player.kind == SeatKind.bot || !player.online) ...[
+                  Icon(
+                    player.online
+                        ? Icons.smart_toy_rounded
+                        : Icons.wifi_off_rounded,
+                    size: 14,
+                    semanticLabel: player.online ? s.bot : s.away,
+                    color: colors.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: AppTokens.xs),
+                ],
+                Flexible(
+                  child: Text(
+                    player.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.text.titleSmall,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppTokens.xs),
+            ExcludeSemantics(child: _BackFan(view.handCounts[seat])),
+            const SizedBox(height: AppTokens.xs),
+            FittedBox(fit: BoxFit.scaleDown, child: _Points(view, seat)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BackFan extends StatelessWidget {
+  const _BackFan(this.count);
+  final int count;
+
+  static const _width = 18.0, _step = 7.0;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: _width * cardRatio,
+    width: _width + 7 * _step,
+    child: Stack(
+      children: [
+        for (var i = 0; i < count; i++)
+          Positioned(
+            left: (8 - count) * _step / 2 + i * _step,
+            child: const CardBack(width: _width),
+          ),
+      ],
+    ),
+  );
+}
+
+/// Total so far, points of this round, and x2 for the chooser.
+class _Points extends StatelessWidget {
+  const _Points(this.view, this.seat);
+  final GameView view;
+  final int seat;
+
+  @override
+  Widget build(BuildContext context) {
+    final running =
+        view.phase == Phase.playing || view.phase == Phase.trickDone;
+    final eaten = running ? view.roundPoints[seat] : 0;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('${view.liveScores[seat]}', style: context.text.titleMedium),
+        if (eaten > 0) ...[
+          const SizedBox(width: AppTokens.xs),
+          Text(
+            '+$eaten',
+            style: context.text.titleSmall!.copyWith(
+              color: context.colors.error,
+            ),
+          ),
+        ],
+        if (view.chooser == seat) ...[
+          const SizedBox(width: AppTokens.xs),
+          const DoubleTag(),
+        ],
+      ],
+    );
+  }
+}
+
+class DoubleTag extends StatelessWidget {
+  const DoubleTag({super.key});
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+    decoration: BoxDecoration(
+      color: context.colors.primary,
+      borderRadius: BorderRadius.circular(AppTokens.xs),
+    ),
+    child: Text(
+      'x2',
+      style: context.text.labelMedium!.copyWith(
+        color: context.colors.onPrimary,
+        fontWeight: FontWeight.w800,
+      ),
+    ),
+  );
+}
+
+class _MyScore extends StatelessWidget {
+  const _MyScore(this.view);
+  final GameView view;
+
+  @override
+  Widget build(BuildContext context) => _Points(view, view.seat);
+}
+
+class _Waiting extends StatelessWidget {
+  const _Waiting(this.view, {super.key});
+  final GameView view;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Wrap(
+      spacing: AppTokens.sm,
+      children: [
+        for (final m in view.modesLeft(view.chooser)) ModeIcon(m, size: 44),
+      ],
+    ),
+  );
+}
+
+class _ModePicker extends StatelessWidget {
+  const _ModePicker(this.session, {super.key});
+  final GameSession session;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Strings.of(context);
+    final view = session.view!;
+    final left = view.modesLeft(view.seat);
+    final colors = context.colors;
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(vertical: AppTokens.sm),
+        child: Column(
+          children: [
+            Text(s.chooseMode, style: context.text.titleMedium),
+            const SizedBox(height: AppTokens.sm),
+            for (final m in GameMode.values)
+              Padding(
+                padding: const EdgeInsets.only(bottom: AppTokens.xs),
+                child: Opacity(
+                  opacity: left.contains(m) ? 1 : 0.45,
+                  child: Material(
+                    color: colors.surfaceContainer,
+                    borderRadius: BorderRadius.circular(AppTokens.radius),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: left.contains(m)
+                          ? () {
+                              HapticFeedback.selectionClick();
+                              session.chooseMode(m);
+                            }
+                          : null,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppTokens.sm,
+                          vertical: 6,
+                        ),
+                        child: Row(
+                          children: [
+                            ModeIcon(m, size: 36),
+                            const SizedBox(width: AppTokens.md),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    s.mode(m),
+                                    style: context.text.titleSmall,
+                                  ),
+                                  Text(
+                                    left.contains(m) ? s.modeHint(m) : s.used,
+                                    style: context.text.bodySmall!.copyWith(
+                                      color: colors.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The four cards on the table. They arrive from their player's side and
+/// leave towards whoever eats them.
+class TrickArea extends StatefulWidget {
+  const TrickArea(this.view, {super.key});
+  final GameView view;
+
+  @override
+  State<TrickArea> createState() => _TrickAreaState();
+}
+
+class _TrickAreaState extends State<TrickArea> {
+  List<PlayedCard> _leaving = const [];
+
+  @override
+  void didUpdateWidget(TrickArea old) {
+    super.didUpdateWidget(old);
+    final before = old.view.trick;
+    if (before.length == 4 && widget.view.trick.isEmpty) {
+      _leaving = before;
+    } else if (widget.view.trick.isNotEmpty) {
+      _leaving = const [];
+    }
+  }
+
+  Offset _side(int seat) => switch ((seat - widget.view.seat) % 4) {
+    0 => const Offset(0, 1),
+    1 => const Offset(1, 0),
+    2 => const Offset(0, -1),
+    _ => const Offset(-1, 0),
+  };
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      // Wide enough apart that no card hides another one's corner.
+      final width = min(84.0, min(box.maxWidth / 3.3, box.maxHeight / 3.1));
+      final near = Offset(width * 1.06, width * 0.74);
+      final far = Offset(box.maxWidth / 2, box.maxHeight / 2);
+      Offset at(int seat, Offset distance) {
+        final side = _side(seat);
+        return Offset(side.dx * distance.dx, side.dy * distance.dy);
+      }
+
+      final trick = widget.view.trick;
+      final done = trick.length == 4;
+      final winner = done ? trickWinner(trick) : -1;
+      final s = Strings.of(context);
+      return Stack(
+        alignment: Alignment.center,
+        children: [
+          for (final p in _leaving)
+            TweenAnimationBuilder<double>(
+              key: ValueKey('out${p.card.id}'),
+              tween: Tween(begin: 0, end: 1),
+              duration: context.motion(320),
+              curve: Curves.easeInCubic,
+              builder: (_, t, child) => Transform.translate(
+                offset: Offset.lerp(
+                  at(p.seat, near),
+                  at(trickWinner(_leaving), far),
+                  t,
+                )!,
+                child: Opacity(opacity: 1 - t, child: child),
+              ),
+              child: ExcludeSemantics(child: CardFace(p.card, width: width)),
+            ),
+          for (final p in trick)
+            TweenAnimationBuilder<double>(
+              key: ValueKey(p.card.id),
+              tween: Tween(begin: 0, end: 1),
+              duration: context.motion(260),
+              curve: Curves.easeOutCubic,
+              builder: (_, t, child) => Transform.translate(
+                offset: Offset.lerp(at(p.seat, far), at(p.seat, near), t)!,
+                child: child,
+              ),
+              child: Semantics(
+                label: s.card(p.card),
+                excludeSemantics: true,
+                child: CardFace(
+                  p.card,
+                  width: width,
+                  highlighted: p.seat == winner,
+                ),
+              ),
+            ),
+        ],
+      );
+    },
+  );
+}
+
+class _Hand extends StatelessWidget {
+  const _Hand(this.view, {required this.onTap});
+  final GameView view;
+  final void Function(PlayingCard) onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Strings.of(context);
+    final playable = view.playable.toSet();
+    return LayoutBuilder(
+      builder: (context, box) {
+        final cards = view.hand;
+        final room = box.maxWidth - 2 * AppTokens.md;
+        final width = min(84.0, room * 0.2);
+        final step = cards.length < 2
+            ? 0.0
+            : min(width + AppTokens.xs, (room - width) / (cards.length - 1));
+        final used = cards.isEmpty ? 0.0 : width + step * (cards.length - 1);
+        final left = (box.maxWidth - used) / 2;
+        const lift = 10.0;
+        return SizedBox(
+          height: width * cardRatio + lift,
+          child: Stack(
+            children: [
+              for (final (i, card) in cards.indexed)
+                AnimatedPositioned(
+                  key: ValueKey(card.id),
+                  duration: context.motion(180),
+                  curve: Curves.easeOutCubic,
+                  left: left + i * step,
+                  top: playable.contains(card) ? 0 : lift,
+                  child: Semantics(
+                    button: true,
+                    enabled: playable.contains(card),
+                    label: s.card(card),
+                    excludeSemantics: true,
+                    onTap: () => onTap(card),
+                    child: GestureDetector(
+                      onTap: () => onTap(card),
+                      child: CardFace(
+                        card,
+                        width: width,
+                        dimmed: view.myTurn && !playable.contains(card),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}

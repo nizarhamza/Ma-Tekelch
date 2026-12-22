@@ -1,0 +1,355 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:fake_async/fake_async.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:yakel/game/cards.dart';
+import 'package:yakel/game/engine.dart';
+import 'package:yakel/session/session.dart';
+import 'package:yakel/session/transport.dart';
+
+/// Stands in for the server: every message goes to the other devices.
+class Hub {
+  final rooms = <String, Set<HubTransport>>{};
+  final random = Random(7);
+  double loss = 0;
+  int sent = 0;
+}
+
+class HubTransport implements RoomTransport {
+  HubTransport(this.hub);
+  final Hub hub;
+  final _messages = StreamController<Message>.broadcast();
+  String? _code;
+  bool offline = false;
+
+  @override
+  Stream<Message> get messages => _messages.stream;
+
+  @override
+  Future<void> open(String code) async {
+    if (offline) throw StateError('offline');
+    _code = code;
+    hub.rooms.putIfAbsent(code, () => {}).add(this);
+  }
+
+  @override
+  void send(Message message) {
+    if (offline || _code == null) return;
+    hub.sent++;
+    final text = jsonEncode(message); // As on a real network.
+    for (final other in hub.rooms[_code]!) {
+      if (other == this || other.offline) continue;
+      if (hub.random.nextDouble() < hub.loss) continue;
+      Timer(const Duration(milliseconds: 40), () {
+        if (!other._messages.isClosed) {
+          other._messages.add(jsonDecode(text) as Message);
+        }
+      });
+    }
+  }
+
+  @override
+  Future<void> close() async {
+    hub.rooms[_code]?.remove(this);
+    await _messages.close();
+  }
+}
+
+/// Fast legal move, the real bot has its own tests.
+Future<int> quickMove(GameView v) async => v.phase == Phase.choosing
+    ? v.modesLeft(v.seat).first.index
+    : v.playable.first.id;
+
+/// Acts for a person as soon as it is their turn.
+void autoPlay(GameSession s) {
+  final v = s.view;
+  if (v == null) return;
+  if (v.myChoice) s.chooseMode(v.modesLeft(v.seat).last);
+  if (v.myTurn) s.playCard(v.playable.last);
+  if (s.isHost && v.phase == Phase.roundDone) s.nextRound();
+}
+
+void main() {
+  late Hub hub;
+  late FakeAsync time;
+  final live = <GameSession>[];
+
+  HostSession host({
+    String code = 'ABCDE',
+    void Function(Map<String, dynamic>?)? onSave,
+  }) {
+    final s = HostSession.online(
+      name: 'Host',
+      code: code,
+      transport: HubTransport(hub),
+      think: quickMove,
+      onSave: onSave,
+    );
+    live.add(s);
+    unawaited(s.connect());
+    return s;
+  }
+
+  GuestSession guest(String id, {String code = 'ABCDE', HubTransport? via}) {
+    final s = GuestSession(
+      code: code,
+      name: 'Guest $id',
+      id: id,
+      transport: via ?? HubTransport(hub),
+    );
+    live.add(s);
+    unawaited(s.connect());
+    return s;
+  }
+
+  void run(void Function() body) => fakeAsync((t) {
+    time = t;
+    hub = Hub();
+    live.clear();
+    body();
+    for (final s in live) {
+      s.dispose();
+    }
+    t.flushMicrotasks();
+    expect(t.pendingTimers.where((x) => x.isPeriodic), isEmpty);
+  });
+
+  void wait(int seconds) => time.elapse(Duration(seconds: seconds));
+
+  /// Everybody keeps acting until the game ends.
+  void playOut(List<GameSession> people, {int maxSeconds = 4000}) {
+    for (var i = 0; i < maxSeconds; i++) {
+      if (people.every((p) => p.view?.phase == Phase.gameDone)) return;
+      people.forEach(autoPlay);
+      time.elapse(const Duration(seconds: 1));
+    }
+    fail('The game did not finish');
+  }
+
+  test(
+    'offline: a full game against 3 bots',
+    () => run(() {
+      Map<String, dynamic>? saved;
+      final s = HostSession.offline(
+        name: 'Me',
+        think: quickMove,
+        onSave: (j) => saved = j,
+      );
+      live.add(s);
+      expect(saved, isNotNull);
+      playOut([s]);
+      expect(s.view!.history, hasLength(20));
+      expect(saved, isNull, reason: 'a finished game is not resumable');
+    }),
+  );
+
+  test(
+    'offline: resume continues at the same point',
+    () => run(() {
+      Map<String, dynamic>? saved;
+      final s = HostSession.offline(
+        name: 'Me',
+        think: quickMove,
+        onSave: (j) => saved = j,
+      );
+      for (var i = 0; i < 60; i++) {
+        autoPlay(s);
+        wait(1);
+      }
+      s.dispose();
+      final before = jsonEncode(saved!['engine']);
+      final back = HostSession.resume(
+        jsonDecode(jsonEncode(saved)) as Map<String, dynamic>,
+        think: quickMove,
+        onSave: (j) => saved = j,
+      );
+      live.add(back);
+      expect(jsonEncode(saved!['engine']), before);
+      playOut([back]);
+    }),
+  );
+
+  test(
+    'online: 4 people, and nobody sees another hand',
+    () => run(() {
+      final h = host();
+      wait(1);
+      final guests = [guest('a'), guest('b'), guest('c')];
+      wait(1);
+      expect(h.seats.every((s) => s.kind == SeatKind.human), isTrue);
+      expect(guests.every((g) => g.status == SessionStatus.lobby), isTrue);
+      h.start();
+      wait(1);
+      final all = <GameSession>[h, ...guests];
+      expect({for (final p in all) p.view!.seat}, {0, 1, 2, 3});
+      expect({for (final p in all) ...p.view!.hand}, hasLength(32));
+      expect(guests.first.seats.every((s) => s.id == null), isTrue);
+      playOut(all);
+      for (final g in guests) {
+        expect(g.view!.liveScores, h.view!.liveScores);
+      }
+      printOnFailure('messages: ${hub.sent}');
+    }),
+  );
+
+  test(
+    'online: bots fill the empty seats, a late friend replaces one',
+    () => run(() {
+      final h = host();
+      wait(1);
+      final a = guest('a');
+      wait(1);
+      h.start();
+      wait(1);
+      expect(h.seats.map((s) => s.kind), [
+        SeatKind.human,
+        SeatKind.human,
+        SeatKind.bot,
+        SeatKind.bot,
+      ]);
+      final late = guest('b');
+      wait(1);
+      expect(late.status, SessionStatus.playing);
+      expect(late.view!.seat, 2);
+      playOut([h, a, late]);
+    }),
+  );
+
+  test(
+    'online: a bot covers a lost player until they return',
+    () => run(() {
+      final h = host();
+      wait(1);
+      final wire = HubTransport(hub);
+      final a = guest('a', via: wire);
+      wait(1);
+      h.start();
+      wait(1);
+      wire.offline = true;
+      for (var i = 0; i < 60; i++) {
+        autoPlay(h);
+        wait(1);
+      }
+      expect(h.seats[1].online, isFalse);
+      expect(h.view!.history, isNotEmpty, reason: 'the game went on');
+      expect(a.waitingForHost, isTrue);
+      wire.offline = false;
+      wait(10);
+      expect(h.seats[1].online, isTrue);
+      expect(a.waitingForHost, isFalse);
+      playOut([h, a]);
+    }),
+  );
+
+  test(
+    'online: survives losing 20% of the messages',
+    () => run(() {
+      final h = host();
+      wait(1);
+      final a = guest('a');
+      final b = guest('b');
+      wait(6);
+      h.start();
+      hub.loss = 0.2;
+      playOut([h, a, b], maxSeconds: 9000);
+    }),
+  );
+
+  test(
+    'online: host restarts its app and guests carry on',
+    () => run(() {
+      Map<String, dynamic>? saved;
+      final h = host(onSave: (j) => saved = j);
+      wait(1);
+      final a = guest('a');
+      wait(1);
+      h.start();
+      for (var i = 0; i < 40; i++) {
+        autoPlay(h);
+        autoPlay(a);
+        wait(1);
+      }
+      live.remove(h);
+      h.dispose();
+      wait(30);
+      expect(a.waitingForHost, isTrue);
+      final back = HostSession.resume(
+        jsonDecode(jsonEncode(saved)) as Map<String, dynamic>,
+        transport: HubTransport(hub),
+        think: quickMove,
+      );
+      live.add(back);
+      unawaited(back.connect());
+      wait(10);
+      expect(back.seats[1].online, isTrue);
+      playOut([back, a]);
+    }),
+  );
+
+  test(
+    'online: refusals and endings',
+    () => run(() {
+      final nobody = guest('z', code: 'WRONG');
+      wait(15);
+      expect(nobody.status, SessionStatus.roomNotFound);
+
+      final h = host();
+      wait(1);
+      final a = guest('a');
+      guest('b');
+      final c = guest('c');
+      wait(1);
+      final extra = guest('d');
+      wait(1);
+      expect(extra.status, SessionStatus.roomFull);
+
+      unawaited(c.leave());
+      wait(1);
+      expect(h.seats[3].kind, SeatKind.open);
+
+      unawaited(h.leave());
+      wait(1);
+      expect(a.status, SessionStatus.hostGone);
+
+      final cut = guest('e', via: HubTransport(hub)..offline = true);
+      wait(1);
+      expect(cut.status, SessionStatus.noConnection);
+    }),
+  );
+
+  test(
+    'online: a guest cannot play for someone else or break the host',
+    () => run(() {
+      final h = host();
+      wait(1);
+      guest('a');
+      final rogue = HubTransport(hub);
+      unawaited(rogue.open('ABCDE'));
+      wait(1);
+      h.start();
+      wait(1);
+      final cards = h.view!.handCounts;
+      for (final m in <Message>[
+        {'t': 'card', 'id': 'nobody', 'value': 3},
+        {'t': 'card', 'id': 'a', 'value': 99},
+        {'t': 'card', 'id': 'a', 'value': 'x'},
+        {'t': 'mode', 'id': 'a', 'value': -1},
+        {'t': 'join'},
+        {'x': 1},
+      ]) {
+        rogue.send(m);
+      }
+      time.elapse(const Duration(milliseconds: 100));
+      expect(h.view!.handCounts, cards);
+    }),
+  );
+
+  test('names and codes', () {
+    expect(cleanName('  '), 'Player');
+    expect(cleanName('a  very long name indeed'), 'a very long na');
+    expect(randomCode(), matches(RegExp(r'^[A-HJ-NP-Z2-9]{5}$')));
+    expect(PlayingCard.deck(), hasLength(32));
+  });
+}
