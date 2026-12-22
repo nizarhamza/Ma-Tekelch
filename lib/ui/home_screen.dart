@@ -130,7 +130,7 @@ class _HomeScreenState extends State<HomeScreen> {
           children: [
             const _Banner(),
             const SizedBox(height: AppTokens.lg),
-            Text('Yakel', style: context.text.displayMedium),
+            Text('Ma Tekelch', style: context.text.displayMedium),
             Text(
               s.tagline,
               style: context.text.bodyLarge!.copyWith(

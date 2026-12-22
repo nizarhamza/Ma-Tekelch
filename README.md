@@ -1,6 +1,6 @@
 # Ma Tekelch
 
-A Tunisian card game for 4 players, called Yakel in the app: eat as little as possible over 20 rounds.
+A Tunisian card game for 4 players: eat as little as possible over 20 rounds.
 Play against 3 bots without internet, or online with a room code. Bots take the
 seats nobody joined, and cover for a player who loses the connection.
 

@@ -21,6 +21,7 @@ void main() {
     await tester.pumpWidget(
       RepaintBoundary(key: shotKey, child: YakelApp(settings)),
     );
+    expect(find.text('Ma Tekelch'), findsOneWidget);
     await shoot(tester, 'home');
     await tester.enterText(find.byType(TextField), 'Hamma');
     await tester.tap(find.text('El3ab m3a 3 bots'));

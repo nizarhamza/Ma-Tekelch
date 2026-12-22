@@ -23,7 +23,7 @@ class YakelApp extends StatelessWidget {
     builder: (context, _) => StringsScope(
       strings: Strings(settings.language),
       child: MaterialApp(
-        title: 'Yakel',
+        title: 'Ma Tekelch',
         debugShowCheckedModeBanner: false,
         theme: buildTheme(),
         // Phones first. On a wide window the game keeps a phone's width.

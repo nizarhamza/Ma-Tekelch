@@ -37,6 +37,93 @@ class Strings {
     'Celui qui mange le moins gagne',
     'Eat the least to win',
   );
+
+  /// The tagline as a headline. The second part is in gold.
+  (String, String) get headline => (
+    _t('Elli yakel\na9al,', 'Mange\nle moins.', 'Eat less.'),
+    _t('yerba7.', 'Gagne tout.', 'Win it all.'),
+  );
+  String get goodEvening => _t('3aslema', 'Bonsoir', 'Good evening');
+  String get goodDay => _t('3aslema', 'Bonjour', 'Hello');
+  String get heroHint => _t(
+    '4 joueurs, 20 tour.\nKol carta te7seb.',
+    '4 joueurs, 20 tours.\nChaque carte compte.',
+    '4 players, 20 rounds.\nEvery card counts.',
+  );
+  String get inProgress =>
+      _t('Partie ma kemletch', 'Partie en cours', 'Game in progress');
+  String get yourScore => _t('Nou9atek', 'Ton score', 'Your score');
+  String get yourPlace => _t('Blastek', 'Ta place', 'Your place');
+  String get theModes => _t('El 5 modes', 'Les 5 modes', 'The 5 modes');
+  String get createHint =>
+      _t('Ab3ath code l s7abek', 'Invite avec un code', 'Invite with a code');
+  String get joinHint =>
+      _t('3andek code?', 'Tu as un code ?', 'Got a code?');
+
+  String get stats => _t('Stats', 'Stats', 'Stats');
+  String get settings => _t('Réglages', 'Réglages', 'Settings');
+  String get yourProgress => _t('Ta9adomek', 'Ta progression', 'Your progress');
+  String get noStatsTitle => _t(
+    'Mazelt ma kammelt 7atta partie',
+    'Aucune partie terminée',
+    'No finished game yet',
+  );
+  String get noStatsBody => _t(
+    'Kammel partie w stats mta3ek yodhhrou houni.',
+    'Termine une partie pour voir tes statistiques ici.',
+    'Finish a game to see your statistics here.',
+  );
+  String get games => _t('Parties', 'Parties', 'Games');
+  String get winsLabel => _t('Rbe7t', 'Victoires', 'Wins');
+  String get winRate => _t('% rbe7', 'Victoires', 'Win rate');
+  String get average => _t('Moyenne', 'Moyenne', 'Average');
+  String get averageScore => _t('Moyenne', 'Score moyen', 'Average score');
+  String get best => _t('A7sen score', 'Record', 'Best score');
+  String get lowerIsBetter => _t(
+    'A9al nou9at = a7sen',
+    'Moins de points, c\'est mieux',
+    'Fewer points is better',
+  );
+  String get scoreCurve =>
+      _t('Ekher parties', 'Dernières parties', 'Latest games');
+  String get placesTitle => _t('Blayesek', 'Tes places', 'Your places');
+  String get eatenByMode => _t(
+    'Nou9at fi kol mode (moyenne)',
+    'Points mangés par mode, en moyenne',
+    'Average points eaten per mode',
+  );
+  String get history => _t('Historique', 'Historique', 'History');
+  String get online => _t('Online', 'En ligne', 'Online');
+  String get offline => _t('M3a bots', 'Contre des bots', 'Against bots');
+  String points(int n) => _t('$n nou9ta', '$n points', '$n points');
+  String place(int n) => switch (language) {
+    AppLanguage.tunisian => '#$n',
+    AppLanguage.french => n == 1 ? '1er' : '${n}e',
+    AppLanguage.english => const ['1st', '2nd', '3rd', '4th'][n - 1],
+  };
+  String date(DateTime d) {
+    String two(int n) => '$n'.padLeft(2, '0');
+    return language == AppLanguage.english
+        ? '${d.year}-${two(d.month)}-${two(d.day)}'
+        : '${two(d.day)}/${two(d.month)}/${d.year}';
+  }
+
+  String get player => _t('El la3eb', 'Joueur', 'Player');
+  String get data => _t('Stats', 'Statistiques', 'Statistics');
+  String get erase => _t(
+    'Fassakh el stats',
+    'Effacer les statistiques',
+    'Erase statistics',
+  );
+  String get eraseBody => _t(
+    'El parties el kol bech yetfaskhou mel stats. Ma tnajemch traja3hom.',
+    'Toutes tes parties seront retirées des statistiques. '
+        'C\'est définitif.',
+    'All your games will be removed from the statistics. '
+        'This cannot be undone.',
+  );
+  String get eraseConfirm => _t('Fassakh', 'Effacer', 'Erase');
+
   String get yourName => _t('Esmek', 'Ton nom', 'Your name');
   String get languageTitle => _t('Logha', 'Langue', 'Language');
   String get playBots =>
