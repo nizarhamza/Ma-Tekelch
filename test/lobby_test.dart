@@ -15,6 +15,10 @@ class ScriptedTransport implements RoomTransport {
   @override
   Stream<Message> get messages => incoming.stream;
   @override
+  bool get connected => true;
+  @override
+  Stream<void> get reconnected => const Stream.empty();
+  @override
   Future<void> open(String code) async {}
   @override
   void send(Message message) {}
@@ -72,7 +76,7 @@ void main() {
     unawaited(guest.connect());
     await tester.pumpWidget(table(guest, AppLanguage.french));
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
-    await tester.pump(const Duration(seconds: 11));
+    await tester.pump(const Duration(seconds: 21));
     await tester.pump();
     expect(find.text('Aucune table avec ce code.'), findsOneWidget);
     await shoot(tester, 'lobby-notfound');

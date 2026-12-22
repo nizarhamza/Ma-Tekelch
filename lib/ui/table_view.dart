@@ -69,6 +69,7 @@ class _TableViewState extends State<TableView> {
   }
 
   String _status(Strings s) {
+    if (session.reconnecting) return s.reconnecting;
     if (session.waitingForHost) return s.waitingHost;
     if (_hint != null) return _hint!;
     final me = view.seat;
@@ -91,7 +92,11 @@ class _TableViewState extends State<TableView> {
     final tokens = context.tokens;
     final me = view.seat;
     final attention =
-        _hint != null || view.myTurn || view.myChoice || session.waitingForHost;
+        _hint != null ||
+        view.myTurn ||
+        view.myChoice ||
+        session.waitingForHost ||
+        session.reconnecting;
     return Column(
       children: [
         _Header(session, onLeave: widget.onLeave),

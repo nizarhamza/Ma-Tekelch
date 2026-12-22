@@ -198,6 +198,11 @@ class Strings {
     'Le créateur de la table est parti. La partie est terminée.',
     'The room\'s creator left. The game is over.',
   );
+  String get reconnecting => _t(
+    'El connexion t9asset, n3awdou njarrbou...',
+    'Connexion perdue, nouvelle tentative...',
+    'Connection lost, trying again...',
+  );
   String get waitingHost => _t(
     'Nestannew moula el room yarja3...',
     'En attente du retour du créateur de la table...',

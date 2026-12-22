@@ -44,6 +44,9 @@ This one plays a short game through your real Supabase project:
 - The phone that creates the room runs the game. The others send their moves to
   it. If that phone closes the app, the game waits until it resumes.
 - Moves are checked by that phone, so nobody can play an illegal card.
+- On a slow connection a guest's move shows at once and is sent again until the
+  host confirms it. If the host loses its own connection, guests keep their seats
+  for a minute before bots play for them.
 - The app only shows a player their own hand. Hands do travel over the shared
   room channel, though, so somebody who modifies the app could read them. Good
   enough between friends, not for games with money or public rankings.

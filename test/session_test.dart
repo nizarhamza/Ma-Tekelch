@@ -14,6 +14,10 @@ class Hub {
   final rooms = <String, Set<HubTransport>>{};
   final random = Random(7);
   double loss = 0;
+  Duration delay = const Duration(milliseconds: 40);
+
+  /// Up to this much more, so messages can overtake each other.
+  Duration jitter = Duration.zero;
   int sent = 0;
 }
 
@@ -22,7 +26,20 @@ class HubTransport implements RoomTransport {
   final Hub hub;
   final _messages = StreamController<Message>.broadcast();
   String? _code;
+  final _reconnected = StreamController<void>.broadcast();
   bool offline = false;
+
+  /// Like the real client, which tells when the connection is back.
+  void comeBack() {
+    offline = false;
+    _reconnected.add(null);
+  }
+
+  @override
+  bool get connected => !offline;
+
+  @override
+  Stream<void> get reconnected => _reconnected.stream;
 
   @override
   Stream<Message> get messages => _messages.stream;
@@ -42,7 +59,8 @@ class HubTransport implements RoomTransport {
     for (final other in hub.rooms[_code]!) {
       if (other == this || other.offline) continue;
       if (hub.random.nextDouble() < hub.loss) continue;
-      Timer(const Duration(milliseconds: 40), () {
+      final delay = hub.delay + hub.jitter * hub.random.nextDouble();
+      Timer(delay, () {
         if (!other._messages.isClosed) {
           other._messages.add(jsonDecode(text) as Message);
         }
@@ -292,7 +310,7 @@ void main() {
     'online: refusals and endings',
     () => run(() {
       final nobody = guest('z', code: 'WRONG');
-      wait(15);
+      wait(25);
       expect(nobody.status, SessionStatus.roomNotFound);
 
       final h = host();

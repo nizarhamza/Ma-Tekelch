@@ -16,6 +16,13 @@ const protocolVersion = 1;
 const heartbeat = Duration(seconds: 8);
 const offlineAfter = Duration(seconds: 20);
 
+/// A move that got no answer is sent again.
+const resendAfter = Duration(seconds: 2);
+
+/// How long the host, when its own connection is lost, keeps the seats of the
+/// guests free before bots play for them.
+const hostOutage = Duration(seconds: 60);
+
 enum SeatKind { open, human, bot }
 
 class Seat {
@@ -70,6 +77,9 @@ abstract class GameSession extends ChangeNotifier {
 
   /// True while the host cannot be heard. The game continues when it returns.
   bool get waitingForHost => false;
+
+  /// True while this phone has no connection of its own.
+  bool get reconnecting => false;
 
   void chooseMode(GameMode mode);
   void playCard(PlayingCard card);
@@ -213,15 +223,26 @@ class HostSession extends GameSession {
   Timer? _next;
   Timer? _beat;
   StreamSubscription<Message>? _incoming;
+  StreamSubscription<void>? _back;
   bool _ended = false;
+  DateTime _lastBeat = clock.now();
+  DateTime? _lostAt;
+
+  /// Lets guests tell this run of the app from an earlier one, whose revision
+  /// numbers may overlap.
+  final int _run = clock.now().millisecondsSinceEpoch;
 
   @override
   bool get isHost => true;
+
+  @override
+  bool get reconnecting => _lostAt != null;
 
   Future<void> connect() async {
     status = SessionStatus.connecting;
     notifyListeners();
     _incoming ??= transport!.messages.listen(_receive);
+    _back ??= transport!.reconnected.listen((_) => _online());
     try {
       await transport!.open(code!);
     } catch (_) {
@@ -232,8 +253,24 @@ class HostSession extends GameSession {
     }
     if (_ended) return;
     status = _engine == null ? SessionStatus.lobby : SessionStatus.playing;
+    _lastBeat = clock.now();
     _beat = Timer.periodic(heartbeat, (_) => _heartbeat());
     _changed();
+  }
+
+  void _online() {
+    if (_ended || status == SessionStatus.connecting) return;
+    _lostAt = null;
+    _forgiveSilence();
+    _sendState();
+    notifyListeners();
+  }
+
+  /// Nobody could be heard, which says nothing about the guests.
+  void _forgiveSilence() {
+    for (final seat in seats) {
+      seat.lastSeen = clock.now();
+    }
   }
 
   /// Bots take every seat nobody joined.
@@ -336,6 +373,7 @@ class HostSession extends GameSession {
     transport!.send({
       't': 'state',
       'v': protocolVersion,
+      'run': _run,
       'rev': _revision,
       'seats': [for (final s in seats) s.toJson()],
       'seatOf': {
@@ -357,8 +395,21 @@ class HostSession extends GameSession {
   }
 
   void _heartbeat() {
-    transport!.send({'t': 'beat', 'rev': _revision});
+    transport!.send({'t': 'beat', 'rev': _revision, 'run': _run});
     final now = clock.now();
+    // The phone slept or showed another app: the timer was late.
+    final slept = now.difference(_lastBeat) > heartbeat * 2;
+    _lastBeat = now;
+    if (slept) _forgiveSilence();
+    if (transport!.connected) {
+      if (_lostAt != null) _online();
+    } else {
+      if (_lostAt == null || slept) {
+        _lostAt = now;
+        notifyListeners();
+      }
+      if (now.difference(_lostAt!) < hostOutage) return;
+    }
     var changed = false;
     for (final seat in seats) {
       if (seat.id == null || !seat.online) continue;
@@ -394,8 +445,16 @@ class HostSession extends GameSession {
       _changed();
     }
     final value = m['value'];
+    if (m['t'] == 'card' || m['t'] == 'mode') {
+      // A repeated or outdated move. The guest may have missed the answer.
+      if (m['at'] is int && m['at'] != view?.step) {
+        if (m['rev'] != _revision) _sendState();
+        return;
+      }
+    }
     switch (m['t']) {
-      case 'ping' when m['rev'] != _revision:
+      case 'ping'
+          when m['rev'] != _revision || (m['run'] != null && m['run'] != _run):
         _sendState();
       case 'mode'
           when _engine != null &&
@@ -424,9 +483,13 @@ class HostSession extends GameSession {
       return;
     }
     // Before the start: an open seat. After it: replace a bot.
-    final free = seats.indexWhere(
+    var free = seats.indexWhere(
       (s) => s.kind == (_engine == null ? SeatKind.open : SeatKind.bot),
     );
+    if (free < 0 && _engine == null) {
+      // Someone who left the lobby without a word.
+      free = seats.indexWhere((s) => s.id != null && !s.online);
+    }
     if (free < 0) {
       transport!.send({'t': 'refused', 'to': id, 'why': 'full'});
       return;
@@ -447,8 +510,10 @@ class HostSession extends GameSession {
     _ended = true;
     _next?.cancel();
     _beat?.cancel();
-    await _incoming?.cancel();
-    await transport?.close();
+    unawaited(_back?.cancel());
+    // Without a signal this can take long, and nobody needs to wait for it.
+    if (transport != null) unawaited(transport!.close());
+    unawaited(_incoming?.cancel());
   }
 
   /// Without [leave] first, the saved game stays available to resume.
@@ -475,10 +540,19 @@ class GuestSession extends GameSession {
   final RoomTransport transport;
 
   int _revision = -1;
+  int _run = 0;
   DateTime _lastHeard = clock.now();
   Timer? _beat;
   Timer? _joining;
+  Timer? _resend;
   StreamSubscription<Message>? _incoming;
+  StreamSubscription<void>? _back;
+
+  /// The table as the host last described it, without the moves in [_moves].
+  GameView? _confirmed;
+
+  /// Own moves that the host has not confirmed yet. They are already shown.
+  final _moves = <({int at, String type, int value})>[];
   bool _ended = false;
   bool _waiting = false;
 
@@ -488,10 +562,18 @@ class GuestSession extends GameSession {
   @override
   bool get waitingForHost => _waiting;
 
+  @override
+  bool get reconnecting => _waiting && !transport.connected;
+
   Future<void> connect() async {
     status = SessionStatus.connecting;
     notifyListeners();
     _incoming ??= transport.messages.listen(_receive);
+    _back ??= transport.reconnected.listen((_) {
+      if (_ended || _revision < 0) return;
+      _ping();
+      _sendMoves();
+    });
     try {
       await transport.open(code);
     } catch (_) {
@@ -500,21 +582,24 @@ class GuestSession extends GameSession {
     }
     if (_ended) return;
     var tries = 0;
-    void ask() => transport.send({
-      't': 'join',
-      'v': protocolVersion,
-      'id': id,
-      'name': name,
-    });
-    ask();
+    _join();
     _joining = Timer.periodic(const Duration(seconds: 2), (_) {
-      if (++tries >= 5) {
+      if (++tries >= 10) {
+        // In case the host heard us but its answers were lost.
+        transport.send({'t': 'leave', 'id': id});
         _finish(SessionStatus.roomNotFound);
       } else {
-        ask();
+        _join();
       }
     });
   }
+
+  void _join() => transport.send({
+    't': 'join',
+    'v': protocolVersion,
+    'id': id,
+    'name': name,
+  });
 
   void _receive(Message m) {
     if (_ended) return;
@@ -524,7 +609,7 @@ class GuestSession extends GameSession {
         _readState(m);
       case 'beat':
         _heard();
-        if (m['rev'] != _revision) _ping();
+        if (m['rev'] != _revision || (m['run'] ?? 0) != _run) _ping();
       case 'refused' when m['to'] == id:
         _finish(
           m['why'] == 'full'
@@ -545,8 +630,17 @@ class GuestSession extends GameSession {
   }
 
   void _readState(Message m) {
+    final run = m['run'] as int? ?? 0;
+    final revision = m['rev'] as int;
+    // On a slow connection an old message can arrive after a newer one.
+    if (run < _run || run == _run && revision < _revision) return;
     final mine = (m['seatOf'] as Map)[id];
-    if (mine is! int) return; // The host has not seen our join yet.
+    if (mine is! int) {
+      // Before the first answer: the host has not seen our join yet. Later:
+      // our seat is gone, so ask for one again.
+      if (_revision >= 0) _join();
+      return;
+    }
     _joining?.cancel();
     _beat ??= Timer.periodic(heartbeat, (_) {
       _ping();
@@ -555,18 +649,20 @@ class GuestSession extends GameSession {
         notifyListeners();
       }
     });
-    _revision = m['rev'] as int;
+    _run = run;
+    _revision = revision;
     seats = [
       for (final s in m['seats'] as List)
         Seat.fromJson((s as Map).cast<String, dynamic>()),
     ];
     final table = m['table'];
     if (table is Map) {
-      view = GameView.fromJson({
+      _confirmed = GameView.fromJson({
         ...table.cast<String, dynamic>(),
         'seat': mine,
         'hand': (m['hands'] as Map)[id],
       });
+      _showMoves();
       status = SessionStatus.playing;
     } else {
       status = SessionStatus.lobby;
@@ -574,15 +670,71 @@ class GuestSession extends GameSession {
     notifyListeners();
   }
 
-  void _ping() => transport.send({'t': 'ping', 'id': id, 'rev': _revision});
+  void _ping() => transport.send({
+    't': 'ping',
+    'id': id,
+    'rev': _revision,
+    if (_run != 0) 'run': _run,
+  });
+
+  /// Adds the unconfirmed moves to what the host said, and forgets those that
+  /// it has dealt with or that no longer apply.
+  void _showMoves() {
+    var shown = _confirmed!;
+    final kept = <({int at, String type, int value})>[];
+    for (final move in _moves) {
+      if (move.at != shown.step) continue;
+      if (move.type == 'mode') {
+        final mode = GameMode.values[move.value];
+        if (!shown.myChoice || !shown.modesLeft(shown.seat).contains(mode)) {
+          continue;
+        }
+        shown = shown.afterMode(mode);
+      } else {
+        final card = PlayingCard.fromId(move.value);
+        if (!shown.playable.contains(card)) continue;
+        shown = shown.afterCard(card);
+      }
+      kept.add(move);
+    }
+    _moves
+      ..clear()
+      ..addAll(kept);
+    view = shown;
+    if (_moves.isEmpty) {
+      _resend?.cancel();
+      _resend = null;
+    }
+  }
+
+  void _sendMoves() {
+    for (final move in _moves) {
+      transport.send({
+        't': move.type,
+        'id': id,
+        'value': move.value,
+        'at': move.at,
+        'rev': _revision,
+      });
+    }
+  }
+
+  void _move(String type, int value) {
+    final before = view;
+    if (_ended || before == null) return;
+    _moves.add((at: before.step, type: type, value: value));
+    _showMoves();
+    if (identical(view, before) || view!.step == before.step) return;
+    _sendMoves();
+    _resend ??= Timer.periodic(resendAfter, (_) => _sendMoves());
+    notifyListeners();
+  }
 
   @override
-  void chooseMode(GameMode mode) =>
-      transport.send({'t': 'mode', 'id': id, 'value': mode.index});
+  void chooseMode(GameMode mode) => _move('mode', mode.index);
 
   @override
-  void playCard(PlayingCard card) =>
-      transport.send({'t': 'card', 'id': id, 'value': card.id});
+  void playCard(PlayingCard card) => _move('card', card.id);
 
   /// Only the host moves on to the next round.
   @override
@@ -605,8 +757,11 @@ class GuestSession extends GameSession {
     _ended = true;
     _beat?.cancel();
     _joining?.cancel();
-    await _incoming?.cancel();
-    await transport.close();
+    _resend?.cancel();
+    unawaited(_back?.cancel());
+    // Without a signal this can take long, and nobody needs to wait for it.
+    unawaited(transport.close());
+    unawaited(_incoming?.cancel());
   }
 
   @override

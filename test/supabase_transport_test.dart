@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -17,6 +18,12 @@ class LocalRealtime {
   Future<void> start() async {
     _server = await HttpServer.bind('127.0.0.1', 0);
     _server.listen((request) async {
+      if (!WebSocketTransformer.isUpgradeRequest(request)) {
+        // The client's fallback while it is disconnected. Lost here.
+        request.response.statusCode = 503;
+        await request.response.close();
+        return;
+      }
       final socket = await WebSocketTransformer.upgrade(request);
       topics[socket] = {};
       socket.listen((raw) {
@@ -38,7 +45,16 @@ class LocalRealtime {
           case 'broadcast':
             for (final other in topics.keys) {
               if (other == socket || !topics[other]!.contains(topic)) continue;
-              other.add(jsonEncode([null, null, topic, 'broadcast', payload]));
+              final text = jsonEncode([
+                null,
+                null,
+                topic,
+                'broadcast',
+                payload,
+              ]);
+              Timer(delay, () {
+                if (topics.containsKey(other)) other.add(text);
+              });
             }
           case 'phx_leave':
             topics[socket]!.remove(topic);
@@ -51,6 +67,17 @@ class LocalRealtime {
   }
 
   Future<void> stop() => _server.close(force: true);
+
+  /// Delay added to every relayed message.
+  Duration delay = Duration.zero;
+
+  /// Drops every connection, like a phone that changes network.
+  void cutAll() {
+    for (final socket in topics.keys.toList()) {
+      socket.close();
+    }
+    topics.clear();
+  }
 }
 
 Future<int> quickMove(GameView v) async => v.phase == Phase.choosing
@@ -129,13 +156,68 @@ void main() {
     await server.stop();
   });
 
+  test('a slow connection that is cut in the middle of the game', () async {
+    final server = LocalRealtime();
+    await server.start();
+    final clients = [
+      for (var i = 0; i < 2; i++) SupabaseClient(server.url, 'test-key'),
+    ];
+    final host = HostSession.online(
+      name: 'Host',
+      code: 'ABCDE',
+      transport: SupabaseTransport(clients[0]),
+      pace: Pace.instant,
+      think: quickMove,
+    );
+    await host.connect();
+    final guest = GuestSession(
+      code: 'ABCDE',
+      name: 'Guest',
+      id: 'guest',
+      transport: SupabaseTransport(clients[1]),
+    );
+    await guest.connect();
+    await until(() => guest.status == SessionStatus.lobby, 'the lobby');
+    server.delay = const Duration(milliseconds: 150);
+    host.start();
+    void play() {
+      if (host.view!.history.length >= 3) return;
+      autoPlay(host);
+      autoPlay(guest);
+    }
+
+    await until(() {
+      play();
+      return host.view!.history.length == 1;
+    }, 'the first round');
+    server.cutAll();
+    await until(() => !host.transport!.connected, 'the host to notice');
+    final watch = Stopwatch()..start();
+    await until(() => host.transport!.connected, 'the host to reconnect');
+    await until(() => guest.transport.connected, 'the guest to reconnect');
+    // ignore: avoid_print
+    print('back after ${watch.elapsedMilliseconds} ms');
+    await until(() {
+      play();
+      return host.view!.history.length == 3 && guest.view!.history.length == 3;
+    }, 'two more rounds');
+    expect(guest.view!.liveScores, host.view!.liveScores);
+    expect(host.seats[1].online, isTrue);
+    host.dispose();
+    guest.dispose();
+    for (final c in clients) {
+      await c.dispose();
+    }
+    await server.stop();
+  });
+
   test('no server gives a clear state instead of hanging', () async {
     final client = SupabaseClient('http://127.0.0.1:9', 'test-key');
     final guest = GuestSession(
       code: 'ABCDE',
       name: 'G',
       id: 'g',
-      transport: SupabaseTransport(client),
+      transport: SupabaseTransport(client, const Duration(seconds: 2)),
     );
     await guest.connect();
     expect(guest.status, SessionStatus.noConnection);

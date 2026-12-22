@@ -240,6 +240,53 @@ class GameView {
 
   List<PlayingCard> get playable => myTurn ? legalCards(hand, trick) : const [];
 
+  /// Grows with every choice and card, so two views of a game can be ordered.
+  int get step =>
+      history.length * 64 +
+      (phase == Phase.choosing ? 0 : 1 + pastTricks.length * 4 + trick.length);
+
+  /// This view just after this player chose [choice].
+  GameView afterMode(GameMode choice) =>
+      _copy(phase: Phase.playing, mode: choice, turn: seat);
+
+  /// This view just after this player put [card] on the table.
+  GameView afterCard(PlayingCard card) {
+    final table = [...trick, PlayedCard(seat, card)];
+    return _copy(
+      hand: [
+        for (final c in hand)
+          if (c != card) c,
+      ],
+      handCounts: [
+        for (var s = 0; s < 4; s++) handCounts[s] - (s == seat ? 1 : 0),
+      ],
+      trick: table,
+      phase: table.length == 4 ? Phase.trickDone : Phase.playing,
+      turn: table.length == 4 ? seat : nextSeat(seat),
+    );
+  }
+
+  GameView _copy({
+    List<PlayingCard>? hand,
+    List<int>? handCounts,
+    Phase? phase,
+    int? turn,
+    GameMode? mode,
+    List<PlayedCard>? trick,
+  }) => GameView(
+    seat: seat,
+    hand: hand ?? this.hand,
+    handCounts: handCounts ?? this.handCounts,
+    phase: phase ?? this.phase,
+    chooser: chooser,
+    turn: turn ?? this.turn,
+    mode: mode ?? this.mode,
+    trick: trick ?? this.trick,
+    pastTricks: pastTricks,
+    roundPoints: roundPoints,
+    history: history,
+  );
+
   List<GameMode> modesLeft(int seat) => [
     for (final m in GameMode.values)
       if (!history.any((r) => r.chooser == seat && r.mode == m)) m,
