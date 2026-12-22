@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -16,7 +17,9 @@ class Settings extends ChangeNotifier {
             WidgetsBinding.instance.platformDispatcher.locale,
           ),
       name = _prefs.getString('name') ?? '',
-      lastCode = _prefs.getString('lastCode') ?? '' {
+      lastCode = _prefs.getString('lastCode') ?? '',
+      owner = _prefs.getString('owner'),
+      erasedAt = _prefs.getInt('erasedAt') ?? 0 {
     var id = _prefs.getString('deviceId');
     if (id == null) {
       id = randomCode(20);
@@ -46,12 +49,18 @@ class Settings extends ChangeNotifier {
   }
 
   /// Enough for years of play, small enough to load at once.
-  static const _maxGames = 500;
+  static const maxGames = 500;
 
   final SharedPreferences _prefs;
   AppLanguage language;
   String name;
   String lastCode;
+
+  /// The account the statistics on this phone belong to, if any.
+  String? owner;
+
+  /// When the statistics were last erased, in milliseconds.
+  int erasedAt;
 
   /// Lets a guest get the same seat back after a disconnection.
   late final String deviceId;
@@ -63,14 +72,53 @@ class Settings extends ChangeNotifier {
   void addGame(GameRecord game) {
     if (_games.any((g) => g.signature == game.signature)) return;
     final all = [..._games, game];
-    _games = all.length > _maxGames ? all.sublist(all.length - _maxGames) : all;
-    _prefs.setString('games', jsonEncode([for (final g in _games) g.toJson()]));
+    _games = all.length > maxGames ? all.sublist(all.length - maxGames) : all;
+    _saveGames();
     notifyListeners();
   }
+
+  void _saveGames() => _prefs.setString(
+    'games',
+    jsonEncode([for (final g in _games) g.toJson()]),
+  );
 
   void clearGames() {
     _games = const [];
     _prefs.remove('games');
+    // Also for the copies in the account and on other phones.
+    erasedAt = clock.now().millisecondsSinceEpoch;
+    _prefs.setInt('erasedAt', erasedAt);
+    notifyListeners();
+  }
+
+  /// Takes over what the account and this phone have together.
+  void adopt({
+    required String owner,
+    required String name,
+    required List<GameRecord> games,
+    required int erasedAt,
+  }) {
+    this.owner = owner;
+    this.name = name;
+    this.erasedAt = erasedAt;
+    _games = List.unmodifiable(games);
+    _prefs
+      ..setString('owner', owner)
+      ..setString('name', name)
+      ..setInt('erasedAt', erasedAt);
+    _saveGames();
+    notifyListeners();
+  }
+
+  /// After signing out: the games are safe in the account.
+  void leaveAccount() {
+    owner = null;
+    erasedAt = 0;
+    _games = const [];
+    _prefs
+      ..remove('owner')
+      ..remove('erasedAt')
+      ..remove('games');
     notifyListeners();
   }
 

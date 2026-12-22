@@ -7,7 +7,9 @@ import 'package:flutter/services.dart';
 import '../game/cards.dart';
 import '../game/engine.dart';
 import '../session/session.dart';
+import '../session/voice.dart';
 import 'card_widgets.dart';
+import 'room_tools.dart';
 import 'rules_view.dart';
 import 'score_sheet.dart';
 import 'strings.dart';
@@ -15,8 +17,9 @@ import 'theme.dart';
 
 /// The table during a game: opponents, middle, status line and own hand.
 class TableView extends StatefulWidget {
-  const TableView(this.session, {super.key, required this.onLeave});
+  const TableView(this.session, {super.key, required this.onLeave, this.voice});
   final GameSession session;
+  final VoiceRoom? voice;
   final VoidCallback onLeave;
 
   @override
@@ -126,7 +129,11 @@ class _TableViewState extends State<TableView> {
                             left: AppTokens.xs,
                             right: AppTokens.xs,
                           ),
-                          child: PlayerBadge(session, (me + step) % 4),
+                          child: PlayerBadge(
+                            session,
+                            (me + step) % 4,
+                            voice: widget.voice,
+                          ),
                         ),
                       ),
                   ],
@@ -138,29 +145,37 @@ class _TableViewState extends State<TableView> {
                             view.phase == Phase.trickDone
                         ? _TableRing(context.colors.primary)
                         : null,
-                    child: SizedBox.expand(
-                      child: AnimatedSwitcher(
-                        duration: context.motion(220),
-                        child: switch (view.phase) {
-                          Phase.choosing when view.myChoice => _ModePicker(
-                            session,
-                            key: const ValueKey('pick'),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        AnimatedSwitcher(
+                          duration: context.motion(220),
+                          child: switch (view.phase) {
+                            Phase.choosing when view.myChoice => _ModePicker(
+                              session,
+                              key: const ValueKey('pick'),
+                            ),
+                            Phase.choosing => _Waiting(
+                              view,
+                              key: const ValueKey('wait'),
+                            ),
+                            Phase.playing || Phase.trickDone => TrickArea(
+                              view,
+                              key: const ValueKey('trick'),
+                            ),
+                            Phase.roundDone || Phase.gameDone => ResultPanel(
+                              session,
+                              key: const ValueKey('result'),
+                              onHome: widget.onLeave,
+                            ),
+                          },
+                        ),
+                        if (session.transport != null)
+                          Align(
+                            alignment: Alignment.bottomCenter,
+                            child: ChatToast(session),
                           ),
-                          Phase.choosing => _Waiting(
-                            view,
-                            key: const ValueKey('wait'),
-                          ),
-                          Phase.playing || Phase.trickDone => TrickArea(
-                            view,
-                            key: const ValueKey('trick'),
-                          ),
-                          Phase.roundDone || Phase.gameDone => ResultPanel(
-                            session,
-                            key: const ValueKey('result'),
-                            onHome: widget.onLeave,
-                          ),
-                        },
-                      ),
+                      ],
                     ),
                   ),
                 ),
@@ -192,6 +207,10 @@ class _TableViewState extends State<TableView> {
                   ),
                 ),
               ),
+              if (session.transport != null) ...[
+                if (widget.voice case final voice?) MicButton(voice),
+                ChatButton(session, voice: widget.voice),
+              ],
               const SizedBox(width: AppTokens.sm),
               _MyScore(view),
             ],
@@ -303,8 +322,9 @@ class _Header extends StatelessWidget {
 
 /// An opponent: name, cards left, total, and points eaten this round.
 class PlayerBadge extends StatelessWidget {
-  const PlayerBadge(this.session, this.seat, {super.key});
+  const PlayerBadge(this.session, this.seat, {super.key, this.voice});
   final GameSession session;
+  final VoiceRoom? voice;
   final int seat;
 
   @override
@@ -359,6 +379,7 @@ class PlayerBadge extends StatelessWidget {
                     style: context.text.titleSmall,
                   ),
                 ),
+                if (voice case final voice?) TalkingMark(voice, seat, size: 14),
               ],
             ),
             const SizedBox(height: AppTokens.xs),

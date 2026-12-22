@@ -1,15 +1,22 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../account.dart';
 import '../game/cards.dart';
 import '../game/engine.dart';
+import '../invite.dart';
 import '../session/session.dart';
 import '../session/transport.dart';
+import '../session/voice.dart';
+import '../session/voice_webrtc.dart';
 import '../settings.dart';
 import '../stats.dart';
+import '../updater.dart';
+import 'account_view.dart';
 import 'card_widgets.dart';
 import 'game_screen.dart';
 import 'hero_art.dart';
@@ -22,16 +29,63 @@ import 'strings.dart';
 import 'theme.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen(this.settings, {super.key});
+  const HomeScreen(
+    this.settings, {
+    super.key,
+    this.account,
+    this.updater,
+    this.links,
+  });
   final Settings settings;
+  final Account? account;
+  final Updater? updater;
+  final Stream<Uri>? links;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Settings get settings => widget.settings;
   int _tab = 0;
+  GameSession? _playing;
+  StreamSubscription<Uri>? _links;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _links = widget.links?.listen(_openLink, onError: (_) {});
+    widget.updater?.check();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _links?.cancel();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed || _playing != null) return;
+    widget.updater?.check();
+  }
+
+  void _openLink(Uri link) {
+    final code = codeFromLink(link);
+    if (code == null || !OnlineConfig.isReady || !mounted) return;
+    final playing = _playing;
+    if (playing == null) {
+      // Close a dialog that may be open.
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      _join(code);
+    } else if (playing.code != code) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(Strings(settings.language).leaveFirst)),
+      );
+    }
+  }
 
   static const _settingsTab = 3;
 
@@ -54,9 +108,18 @@ class _HomeScreenState extends State<HomeScreen> {
     }
 
     session.addListener(record);
-    await Navigator.of(
-      context,
-    ).push(MaterialPageRoute<void>(builder: (_) => GameScreen(session)));
+    final room = session.transport;
+    final voice = room == null
+        ? null
+        : VoiceRoom(room, WebRtcEngine(), () => session.seat);
+    _playing = session;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => GameScreen(session, voice: voice),
+      ),
+    );
+    _playing = null;
+    voice?.dispose();
     session.dispose();
     if (mounted) setState(() {}); // The saved game may have changed.
   }
@@ -120,7 +183,11 @@ class _HomeScreenState extends State<HomeScreen> {
       context: context,
       builder: (_) => _CodeDialog(settings.lastCode),
     );
-    if (code == null) return;
+    if (code != null && mounted) await _join(code);
+  }
+
+  Future<void> _join(String code) async {
+    final s = Strings(settings.language);
     settings.setLastCode(code);
     final session = GuestSession(
       code: code,
@@ -151,6 +218,7 @@ class _HomeScreenState extends State<HomeScreen> {
               children: [
                 _HomeTab(
                   settings,
+                  updater: widget.updater,
                   onPlay: () => _playBots(s),
                   onResume: _resume,
                   onCreate: () => _createRoom(s),
@@ -159,7 +227,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 StatsView(settings),
                 const RulesView(),
-                SettingsView(settings),
+                SettingsView(settings, account: widget.account),
               ],
             ),
           ),
@@ -179,6 +247,7 @@ class _HomeScreenState extends State<HomeScreen> {
 class _HomeTab extends StatelessWidget {
   const _HomeTab(
     this.settings, {
+    required this.updater,
     required this.onPlay,
     required this.onResume,
     required this.onCreate,
@@ -187,6 +256,7 @@ class _HomeTab extends StatelessWidget {
   });
 
   final Settings settings;
+  final Updater? updater;
   final VoidCallback onPlay, onResume, onCreate, onJoin, onProfile;
 
   @override
@@ -217,6 +287,7 @@ class _HomeTab extends StatelessWidget {
         AppTokens.lg,
       ),
       children: [
+        if (updater case final updater?) UpdateBanner(updater),
         _Hero(
           settings,
           onPlay: onPlay,

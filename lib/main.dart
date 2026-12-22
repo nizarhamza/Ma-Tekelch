@@ -1,12 +1,18 @@
+import 'dart:async';
+
+import 'package:app_links/app_links.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'account.dart';
+import 'session/transport.dart';
 import 'settings.dart';
 import 'ui/home_screen.dart';
 import 'ui/strings.dart';
 import 'ui/theme.dart';
+import 'updater.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -24,12 +30,35 @@ Future<void> main() async {
       ], await rootBundle.loadString('assets/fonts/$font-OFL.txt'));
     }
   });
-  runApp(YakelApp(Settings(await SharedPreferences.getInstance())));
+  final settings = Settings(await SharedPreferences.getInstance());
+  final account = OnlineConfig.isReady
+      ? Account(settings, SupabaseCloud())
+      : null;
+  runApp(
+    YakelApp(
+      settings,
+      account: account,
+      updater: Updater(),
+      links: kIsWeb ? null : AppLinks().uriLinkStream,
+    ),
+  );
+  unawaited(account?.start());
 }
 
 class YakelApp extends StatelessWidget {
-  const YakelApp(this.settings, {super.key});
+  const YakelApp(
+    this.settings, {
+    super.key,
+    this.account,
+    this.updater,
+    this.links,
+  });
   final Settings settings;
+  final Account? account;
+  final Updater? updater;
+
+  /// Links that open the app, such as invitations.
+  final Stream<Uri>? links;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -50,7 +79,12 @@ class YakelApp extends StatelessWidget {
             ),
           ),
         ),
-        home: HomeScreen(settings),
+        home: HomeScreen(
+          settings,
+          account: account,
+          updater: updater,
+          links: links,
+        ),
       ),
     ),
   );

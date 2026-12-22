@@ -66,11 +66,46 @@ enum SessionStatus {
   closed,
 }
 
+/// Something a player wrote to the room.
+class ChatMessage {
+  const ChatMessage(this.seat, this.name, this.text, {this.sent = true});
+  final int seat;
+
+  /// Kept with the message, since the seat may change hands.
+  final String name;
+  final String text;
+
+  /// False until the host has it.
+  final bool sent;
+}
+
+const maxChatLength = 200;
+const _chatKept = 50;
+
+String cleanChat(String raw) => raw
+    .replaceAll(RegExp(r'\s+'), ' ')
+    .trim()
+    .characters
+    .take(maxChatLength)
+    .toString();
+
 /// What the screens talk to, whether the game runs here or on another phone.
 abstract class GameSession extends ChangeNotifier {
   SessionStatus status = SessionStatus.connecting;
   List<Seat> seats = [];
   GameView? view;
+
+  /// Oldest first.
+  List<ChatMessage> get chat;
+
+  /// This player's seat, null before the host gave one.
+  int? get seat;
+
+  /// The connection to the room, null when playing alone.
+  RoomTransport? get transport;
+
+  /// Writes to everybody in the room.
+  void say(String text);
 
   String? get code;
   bool get isHost;
@@ -213,10 +248,24 @@ class HostSession extends GameSession {
 
   @override
   final String? code;
+  @override
   final RoomTransport? transport;
   final Pace pace;
   final BotMove think;
   final void Function(Map<String, dynamic>?)? onSave;
+
+  @override
+  int get seat => mySeat;
+
+  final _chat = <({int seq, String? from, int? n, ChatMessage message})>[];
+  int _chatSeq = 0;
+
+  /// Messages that were already taken, since guests repeat them.
+  final _taken = <String>{};
+  final _chatTimes = <String, List<DateTime>>{};
+
+  @override
+  List<ChatMessage> get chat => [for (final c in _chat) c.message];
 
   GameEngine? _engine;
   int _revision = 0;
@@ -365,6 +414,57 @@ class HostSession extends GameSession {
     });
   }
 
+  @override
+  void say(String text) {
+    if (_ended || transport == null) return;
+    _addChat(mySeat, text);
+  }
+
+  void _addChat(int seat, String raw, {String? from, int? n}) {
+    final text = cleanChat(raw);
+    if (text.isEmpty) return;
+    _chat.add((
+      seq: ++_chatSeq,
+      from: from,
+      n: n,
+      message: ChatMessage(seat, seats[seat].name, text),
+    ));
+    if (_chat.length > _chatKept) _chat.removeAt(0);
+    _sendChat(_chatSeq - 1);
+    notifyListeners();
+  }
+
+  /// Everything after message number [after].
+  void _sendChat(int after) => transport!.send({
+    't': 'chats',
+    'run': _run,
+    'after': after,
+    'list': [
+      for (final c in _chat)
+        if (c.seq > after)
+          [c.seq, c.message.seat, c.message.name, c.message.text, c.n],
+    ],
+  });
+
+  void _receiveChat(int seat, String id, Message m) {
+    final text = m['text'], n = m['n'], seen = m['chat'];
+    if (text is! String || n is! int) return;
+    final key = '$id $n';
+    if (_taken.contains(key)) {
+      // Sent again because our answer was lost.
+      if (seen is int && seen < _chatSeq) _sendChat(seen);
+      return;
+    }
+    // A flood is slowed down: the guest repeats what was not taken.
+    final now = clock.now();
+    final times = _chatTimes.putIfAbsent(id, () => [])
+      ..removeWhere((t) => now.difference(t) > const Duration(seconds: 10));
+    if (times.length >= 6) return;
+    times.add(now);
+    _taken.add(key);
+    _addChat(seat, text, from: id, n: n);
+  }
+
   // Network
 
   void _sendState() {
@@ -443,6 +543,10 @@ class HostSession extends GameSession {
     if (!seat.online) {
       seat.online = true;
       _changed();
+    }
+    if (m['t'] == 'chat') return _receiveChat(index, id, m);
+    if (m['t'] == 'ping' && m['chat'] is int && m['chat'] as int < _chatSeq) {
+      _sendChat(m['chat'] as int);
     }
     final value = m['value'];
     if (m['t'] == 'card' || m['t'] == 'mode') {
@@ -537,7 +641,25 @@ class GuestSession extends GameSession {
   final String code;
   final String name;
   final String id;
+  @override
   final RoomTransport transport;
+
+  @override
+  int? seat;
+
+  final _chat = <ChatMessage>[];
+  final _unsent = <({int n, String text})>[];
+  int _chatSeq = 0;
+  int _chatRun = 0;
+  int _lastChat = clock.now().millisecondsSinceEpoch;
+  Timer? _resendChat;
+
+  @override
+  List<ChatMessage> get chat => [
+    ..._chat,
+    for (final m in _unsent)
+      ChatMessage(seat ?? 0, cleanName(name), m.text, sent: false),
+  ];
 
   int _revision = -1;
   int _run = 0;
@@ -573,6 +695,7 @@ class GuestSession extends GameSession {
       if (_ended || _revision < 0) return;
       _ping();
       _sendMoves();
+      _sendUnsent();
     });
     try {
       await transport.open(code);
@@ -610,6 +733,9 @@ class GuestSession extends GameSession {
       case 'beat':
         _heard();
         if (m['rev'] != _revision || (m['run'] ?? 0) != _run) _ping();
+      case 'chats' when _revision >= 0:
+        _heard();
+        _readChat(m);
       case 'refused' when m['to'] == id:
         _finish(
           m['why'] == 'full'
@@ -651,6 +777,7 @@ class GuestSession extends GameSession {
     });
     _run = run;
     _revision = revision;
+    seat = mine;
     seats = [
       for (final s in m['seats'] as List)
         Seat.fromJson((s as Map).cast<String, dynamic>()),
@@ -670,9 +797,67 @@ class GuestSession extends GameSession {
     notifyListeners();
   }
 
+  @override
+  void say(String text) {
+    final clean = cleanChat(text);
+    if (_ended || _revision < 0 || clean.isEmpty || _unsent.length >= 20) {
+      return;
+    }
+    // Unique even after a restart of the app.
+    final now = clock.now().millisecondsSinceEpoch;
+    _lastChat = now > _lastChat ? now : _lastChat + 1;
+    _unsent.add((n: _lastChat, text: clean));
+    _sendUnsent(only: _lastChat);
+    _resendChat ??= Timer.periodic(resendAfter, (_) => _sendUnsent());
+    notifyListeners();
+  }
+
+  void _sendUnsent({int? only}) {
+    for (final m in _unsent) {
+      if (only != null && m.n != only) continue;
+      transport.send({
+        't': 'chat',
+        'id': id,
+        'n': m.n,
+        'text': m.text,
+        'chat': _chatSeq,
+      });
+    }
+  }
+
+  void _readChat(Message m) {
+    final run = m['run'] as int;
+    final after = m['after'] as int;
+    if (run < _chatRun) return;
+    if (run > _chatRun) {
+      // The host started again and counts from 1.
+      _chatRun = run;
+      _chatSeq = 0;
+    }
+    if (after > _chatSeq) {
+      _ping(); // One in between was lost, so ask for all of them.
+      return;
+    }
+    for (final entry in m['list'] as List) {
+      final [seq as int, from as int, who as String, text as String, n] =
+          entry as List;
+      if (seq <= _chatSeq) continue;
+      _chatSeq = seq;
+      _chat.add(ChatMessage(from, who, text));
+      if (_chat.length > _chatKept) _chat.removeAt(0);
+      if (from == seat) _unsent.removeWhere((u) => u.n == n);
+    }
+    if (_unsent.isEmpty) {
+      _resendChat?.cancel();
+      _resendChat = null;
+    }
+    notifyListeners();
+  }
+
   void _ping() => transport.send({
     't': 'ping',
     'id': id,
+    'chat': _chatRun == _run || _chatRun == 0 ? _chatSeq : 0,
     'rev': _revision,
     if (_run != 0) 'run': _run,
   });
@@ -758,6 +943,7 @@ class GuestSession extends GameSession {
     _beat?.cancel();
     _joining?.cancel();
     _resend?.cancel();
+    _resendChat?.cancel();
     unawaited(_back?.cancel());
     // Without a signal this can take long, and nobody needs to wait for it.
     unawaited(transport.close());

@@ -1,14 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../account.dart';
 import '../settings.dart';
+import 'account_view.dart';
 import 'panels.dart';
 import 'strings.dart';
 import 'theme.dart';
 
 class SettingsView extends StatefulWidget {
-  const SettingsView(this.settings, {super.key});
+  const SettingsView(this.settings, {super.key, this.account});
   final Settings settings;
+  final Account? account;
 
   @override
   State<SettingsView> createState() => _SettingsViewState();
@@ -19,7 +22,19 @@ class _SettingsViewState extends State<SettingsView> {
   late final _name = TextEditingController(text: settings.name);
 
   @override
+  void initState() {
+    super.initState();
+    settings.addListener(_takeName);
+  }
+
+  /// The name may arrive from the account.
+  void _takeName() {
+    if (_name.text != settings.name) _name.text = settings.name;
+  }
+
+  @override
   void dispose() {
+    settings.removeListener(_takeName);
     _name.dispose();
     super.dispose();
   }
@@ -60,6 +75,10 @@ class _SettingsViewState extends State<SettingsView> {
           inputFormatters: [LengthLimitingTextInputFormatter(14)],
           decoration: InputDecoration(labelText: s.yourName),
         ),
+        if (widget.account case final account?) ...[
+          SectionLabel(s.account),
+          AccountSection(account),
+        ],
         SectionLabel(s.languageTitle),
         SegmentedButton<AppLanguage>(
           showSelectedIcon: false,

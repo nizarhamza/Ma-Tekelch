@@ -1,0 +1,517 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+import 'package:share_plus/share_plus.dart';
+
+import '../invite.dart';
+import '../session/session.dart';
+import '../session/voice.dart';
+import 'panels.dart';
+import 'strings.dart';
+import 'theme.dart';
+
+/// The room code with every way to give it to a friend.
+class InvitePanel extends StatelessWidget {
+  const InvitePanel(this.code, {super.key});
+  final String code;
+
+  Future<void> _share(BuildContext context) async {
+    final box = context.findRenderObject() as RenderBox?;
+    await SharePlus.instance.share(
+      ShareParams(
+        text: Strings.of(context).inviteText(code, inviteLink(code)),
+        sharePositionOrigin: box == null
+            ? null
+            : box.localToGlobal(Offset.zero) & box.size,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Strings.of(context);
+    // Dark on light with a clear edge, or cameras cannot read it.
+    final qr = Container(
+      decoration: BoxDecoration(
+        color: context.tokens.cardFace,
+        borderRadius: BorderRadius.circular(AppTokens.md),
+      ),
+      padding: const EdgeInsets.all(AppTokens.md),
+      child: QrImageView(
+        data: inviteLink(code),
+        size: 116,
+        padding: EdgeInsets.zero,
+        semanticsLabel: s.qrLabel,
+        eyeStyle: QrEyeStyle(
+          eyeShape: QrEyeShape.square,
+          color: context.tokens.blackSuit,
+        ),
+        dataModuleStyle: QrDataModuleStyle(
+          dataModuleShape: QrDataModuleShape.square,
+          color: context.tokens.blackSuit,
+        ),
+      ),
+    );
+    final share = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          s.qrHint,
+          style: context.text.bodyMedium!.copyWith(
+            color: context.colors.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: AppTokens.md),
+        Builder(
+          builder: (context) => OutlinedButton.icon(
+            onPressed: () => _share(context),
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: AppTokens.md),
+            ),
+            icon: const Icon(Icons.share_rounded),
+            label: Text(s.shareLink, textAlign: TextAlign.center),
+          ),
+        ),
+      ],
+    );
+    return Panel(
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: SelectableText(
+                    code,
+                    style: context.text.displayMedium!.copyWith(
+                      letterSpacing: 6,
+                      color: context.colors.primary,
+                    ),
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: s.copyCode,
+                icon: const Icon(Icons.copy_rounded),
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: code));
+                  ScaffoldMessenger.of(
+                    context,
+                  ).showSnackBar(SnackBar(content: Text(s.copied)));
+                },
+              ),
+            ],
+          ),
+          const SizedBox(height: AppTokens.sm),
+          if (AppTokens.stacked(context)) ...[
+            qr,
+            const SizedBox(height: AppTokens.md),
+            share,
+          ] else
+            Row(
+              children: [
+                qr,
+                const SizedBox(width: AppTokens.base),
+                Expanded(child: share),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Opens and closes this player's microphone.
+class MicButton extends StatelessWidget {
+  const MicButton(this.voice, {super.key});
+  final VoiceRoom voice;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: voice,
+    builder: (context, _) {
+      final s = Strings.of(context);
+      return IconButton(
+        tooltip: voice.micOn ? s.micClose : s.micOpen,
+        isSelected: voice.micOn,
+        onPressed: voice.opening
+            ? null
+            : () async {
+                HapticFeedback.selectionClick();
+                final messenger = ScaffoldMessenger.of(context);
+                await voice.toggleMic();
+                if (voice.refused) {
+                  messenger.showSnackBar(SnackBar(content: Text(s.micRefused)));
+                }
+              },
+        style: IconButton.styleFrom(
+          backgroundColor: voice.micOn ? context.colors.primary : null,
+        ),
+        color: context.colors.onSurfaceVariant,
+        selectedIcon: Icon(Icons.mic_rounded, color: context.colors.onPrimary),
+        icon: const Icon(Icons.mic_off_rounded),
+      );
+    },
+  );
+}
+
+/// Hear the others, or not.
+class SoundButton extends StatelessWidget {
+  const SoundButton(this.voice, {super.key});
+  final VoiceRoom voice;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: voice,
+    builder: (context, _) {
+      final s = Strings.of(context);
+      return IconButton(
+        tooltip: voice.muted ? s.soundOn : s.soundOff,
+        onPressed: voice.toggleSound,
+        color: voice.muted
+            ? context.colors.onSurfaceVariant
+            : context.colors.primary,
+        icon: Icon(
+          voice.muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+        ),
+      );
+    },
+  );
+}
+
+/// Beside the name of a player whose microphone is open.
+class TalkingMark extends StatelessWidget {
+  const TalkingMark(this.voice, this.seat, {super.key, this.size = 20});
+  final VoiceRoom voice;
+  final int seat;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: voice,
+    builder: (context, _) {
+      if (!voice.talking.contains(seat)) return const SizedBox.shrink();
+      final s = Strings.of(context);
+      final lost = voice.unreachable.contains(seat);
+      return Icon(
+        lost ? Icons.hearing_disabled_rounded : Icons.mic_rounded,
+        size: size,
+        semanticLabel: lost ? s.notHeard : s.talking,
+        color: lost ? context.colors.error : context.colors.primary,
+      );
+    },
+  );
+}
+
+/// Opens the messages, and counts those that arrived since.
+class ChatButton extends StatefulWidget {
+  const ChatButton(this.session, {super.key, this.voice});
+  final GameSession session;
+  final VoiceRoom? voice;
+
+  @override
+  State<ChatButton> createState() => _ChatButtonState();
+}
+
+class _ChatButtonState extends State<ChatButton> {
+  ChatMessage? _lastRead;
+  bool _open = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _lastRead = widget.session.chat.lastOrNull;
+  }
+
+  Future<void> _show() async {
+    _open = true;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) => ChatSheet(widget.session, voice: widget.voice),
+    );
+    _open = false;
+    if (mounted) setState(() => _lastRead = widget.session.chat.lastOrNull);
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.session,
+    builder: (context, _) {
+      final s = Strings.of(context);
+      final chat = widget.session.chat;
+      final read = _lastRead == null ? -1 : chat.lastIndexOf(_lastRead!);
+      final unread = _open
+          ? 0
+          : chat
+                .skip(read + 1)
+                .where((m) => m.seat != widget.session.seat)
+                .length;
+      return IconButton(
+        tooltip: unread == 0 ? s.chat : s.unread(unread),
+        color: context.colors.onSurfaceVariant,
+        onPressed: _show,
+        icon: Badge(
+          isLabelVisible: unread > 0,
+          label: Text('$unread', textScaler: TextScaler.noScaling),
+          child: const Icon(Icons.chat_bubble_outline_rounded),
+        ),
+      );
+    },
+  );
+}
+
+class ChatSheet extends StatefulWidget {
+  const ChatSheet(this.session, {super.key, this.voice});
+  final GameSession session;
+  final VoiceRoom? voice;
+
+  @override
+  State<ChatSheet> createState() => _ChatSheetState();
+}
+
+class _ChatSheetState extends State<ChatSheet> {
+  final _text = TextEditingController();
+  final _focus = FocusNode();
+
+  @override
+  void dispose() {
+    _text.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _send() {
+    if (cleanChat(_text.text).isEmpty) return;
+    widget.session.say(_text.text);
+    _text.clear();
+    _focus.requestFocus();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Strings.of(context);
+    final size = MediaQuery.sizeOf(context);
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: SizedBox(
+        height: size.height * 0.55,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppTokens.base),
+              child: Row(
+                children: [
+                  Expanded(child: Text(s.chat, style: context.text.titleLarge)),
+                  if (widget.voice case final voice?) ...[
+                    SoundButton(voice),
+                    const SizedBox(width: AppTokens.xs),
+                    MicButton(voice),
+                  ],
+                ],
+              ),
+            ),
+            Expanded(
+              child: ListenableBuilder(
+                listenable: widget.session,
+                builder: (context, _) {
+                  final chat = widget.session.chat;
+                  if (chat.isEmpty) {
+                    return Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(AppTokens.lg),
+                        child: Text(
+                          s.chatEmpty,
+                          textAlign: TextAlign.center,
+                          style: context.text.bodyMedium!.copyWith(
+                            color: context.colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    );
+                  }
+                  return ListView.builder(
+                    reverse: true,
+                    padding: const EdgeInsets.all(AppTokens.base),
+                    itemCount: chat.length,
+                    itemBuilder: (context, i) => _Bubble(
+                      chat[chat.length - 1 - i],
+                      mine:
+                          chat[chat.length - 1 - i].seat == widget.session.seat,
+                    ),
+                  );
+                },
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppTokens.base,
+                AppTokens.xs,
+                AppTokens.sm,
+                AppTokens.md,
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _text,
+                      focusNode: _focus,
+                      textCapitalization: TextCapitalization.sentences,
+                      textInputAction: TextInputAction.send,
+                      inputFormatters: [
+                        LengthLimitingTextInputFormatter(maxChatLength),
+                      ],
+                      onSubmitted: (_) => _send(),
+                      decoration: InputDecoration(hintText: s.chatHint),
+                    ),
+                  ),
+                  const SizedBox(width: AppTokens.xs),
+                  IconButton(
+                    tooltip: s.send,
+                    onPressed: _send,
+                    color: context.colors.primary,
+                    icon: const Icon(Icons.send_rounded),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Bubble extends StatelessWidget {
+  const _Bubble(this.message, {required this.mine});
+  final ChatMessage message;
+  final bool mine;
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+    child: Container(
+      constraints: BoxConstraints(
+        maxWidth: MediaQuery.sizeOf(context).width.clamp(0, 520) * 0.78,
+      ),
+      margin: const EdgeInsets.only(bottom: AppTokens.sm),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppTokens.md,
+        vertical: AppTokens.sm,
+      ),
+      decoration: BoxDecoration(
+        color: mine
+            ? context.colors.primaryContainer
+            : context.colors.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: context.tokens.hairline),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (!mine)
+            Text(
+              message.name,
+              style: context.text.bodySmall!.copyWith(
+                color: context.colors.primary,
+              ),
+            ),
+          Text(message.text, style: context.text.bodyMedium),
+          if (!message.sent)
+            Icon(
+              Icons.schedule_rounded,
+              size: 14,
+              semanticLabel: Strings.of(context).sending,
+              color: context.colors.onSurfaceVariant,
+            ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// Shows a new message over the table for a moment.
+class ChatToast extends StatefulWidget {
+  const ChatToast(this.session, {super.key});
+  final GameSession session;
+
+  @override
+  State<ChatToast> createState() => _ChatToastState();
+}
+
+class _ChatToastState extends State<ChatToast> {
+  ChatMessage? _seen, _shown;
+  Timer? _hide;
+
+  @override
+  void initState() {
+    super.initState();
+    _seen = widget.session.chat.lastOrNull;
+    widget.session.addListener(_look);
+  }
+
+  @override
+  void dispose() {
+    widget.session.removeListener(_look);
+    _hide?.cancel();
+    super.dispose();
+  }
+
+  void _look() {
+    final last = widget.session.chat.lastOrNull;
+    if (last == null || identical(last, _seen)) return;
+    _seen = last;
+    if (last.seat == widget.session.seat) return;
+    _hide?.cancel();
+    _hide = Timer(const Duration(seconds: 5), () {
+      if (mounted) setState(() => _shown = null);
+    });
+    if (mounted) setState(() => _shown = last);
+  }
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    child: AnimatedSwitcher(
+      duration: context.motion(200),
+      child: switch (_shown) {
+        null => const SizedBox.shrink(),
+        final m => Semantics(
+          key: ObjectKey(m),
+          liveRegion: true,
+          child: Container(
+            margin: const EdgeInsets.all(AppTokens.sm),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppTokens.md,
+              vertical: AppTokens.sm,
+            ),
+            decoration: BoxDecoration(
+              color: context.colors.surfaceContainerHigh,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: context.colors.outline),
+            ),
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: '${m.name}  ',
+                    style: TextStyle(color: context.colors.primary),
+                  ),
+                  TextSpan(text: m.text),
+                ],
+              ),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: context.text.bodyMedium,
+            ),
+          ),
+        ),
+      },
+    ),
+  );
+}

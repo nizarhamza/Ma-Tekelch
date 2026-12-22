@@ -6,8 +6,8 @@ seats nobody joined, and cover for a player who loses the connection.
 
 ## Set up online play
 
-The app uses Supabase Realtime to pass messages between phones. It needs no
-tables and stores nothing on the server.
+The app uses Supabase Realtime to pass messages between phones. Playing needs no
+tables and stores nothing on the server. Only the optional Google account does.
 
 1. Create an account and a project on https://supabase.com.
 2. Copy `supabase.example.json` to a new file named `supabase.json`. Git ignores
@@ -20,6 +20,37 @@ tables and stores nothing on the server.
    default.
 5. Build again with the command below.
 
+## Set up Google sign-in (optional)
+
+Players who sign in keep their name and statistics when they change phones. The
+button says that it is not set up yet until these steps are done.
+
+1. In Supabase, open SQL Editor, paste `supabase/setup.sql` and run it. It
+   creates one table in which everybody can only reach their own row.
+2. In the [Google Cloud console](https://console.cloud.google.com/auth/clients),
+   create an OAuth client of type "Web application". As authorised redirect URI,
+   enter `https://<your project>.supabase.co/auth/v1/callback`.
+3. In Supabase, open Authentication > Sign In / Providers > Google, switch it on,
+   and paste the client ID and client secret. The secret stays there: never put
+   it in the app or in this repository.
+4. In Authentication > URL Configuration, add `matekelch://login` to the redirect
+   URLs.
+5. In the Google Cloud console, publish the app under Audience. Before that, only
+   the test users listed there can sign in.
+
+## Invitation page
+
+An invitation link opens `docs/index.html`, which shows the room code and opens
+the app, or offers to download it. To publish it: Settings > Pages of the GitHub
+repository, "Deploy from a branch", `main`, `/docs`.
+
+## Voice
+
+The sound goes straight from phone to phone. Some mobile networks block that, and
+only a relay (a TURN server) helps then. If you have one, add `TURN_URL`,
+`TURN_USER` and `TURN_PASSWORD` to `supabase.json`. Anyone can read them in the
+app, so choose a service that lets you limit the traffic.
+
 ## Build the app
 
 You need [Flutter](https://docs.flutter.dev/get-started/install) and the Android
@@ -30,6 +61,19 @@ command: the app then only offers the game against bots.
 
 The file is `build/app/outputs/flutter-apk/app-release.apk`. It is signed with a
 test key: fine for sharing with friends, but Google Play needs your own key.
+
+## Publish a new version
+
+The app looks at the latest GitHub release when it opens, and offers to install
+it. For that to work:
+
+- raise both numbers of `version` in `pubspec.yaml`, for example `0.5.0+5`
+- sign with the same key as before, or Android refuses the update
+- name the tag like the version (`v0.5.0`) and attach two files whose names end in
+  `-phone.apk` and `-universal.apk`:
+
+      flutter build apk --release --dart-define-from-file=supabase.json
+      flutter build apk --release --target-platform android-arm64 --split-per-abi --dart-define-from-file=supabase.json
 
 ## Tests
 
@@ -55,8 +99,13 @@ This one plays a short game through your real Supabase project:
 
 - `lib/game`: rules, scoring and bots
 - `lib/session`: offline and online games, bots filling in, reconnection
+- `lib/session/voice.dart`: who talks and who listens. `voice_webrtc.dart` carries
+  the sound.
 - `lib/stats.dart`: finished games and the figures computed from them. They stay
-  on the phone.
+  on the phone, unless the player signs in (`lib/account.dart`).
+- `lib/updater.dart`: finds, checks and installs new versions, with
+  `MainActivity.kt`
+- `lib/invite.dart`, `docs`: invitation links and the page they open
 - `lib/ui`: screens, card drawings, texts in 3 languages (`strings.dart`).
   Colours, sizes and fonts are in `theme.dart`, the home picture in
   `hero_art.dart`

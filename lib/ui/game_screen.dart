@@ -1,16 +1,58 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../session/session.dart';
+import '../session/voice.dart';
 import 'panels.dart';
+import 'room_tools.dart';
 import 'strings.dart';
 import 'table_view.dart';
 import 'theme.dart';
 
 /// Shows a session in whatever state it is: lobby, table or problem.
-class GameScreen extends StatelessWidget {
-  const GameScreen(this.session, {super.key});
+class GameScreen extends StatefulWidget {
+  const GameScreen(this.session, {super.key, this.voice});
   final GameSession session;
+
+  /// Null when playing alone.
+  final VoiceRoom? voice;
+
+  @override
+  State<GameScreen> createState() => _GameScreenState();
+}
+
+class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
+  GameSession get session => widget.session;
+  VoiceRoom? get voice => widget.voice;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    session.addListener(_endVoice);
+  }
+
+  @override
+  void dispose() {
+    session.removeListener(_endVoice);
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// Nobody should be heard while they think the app is closed.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) voice?.closeMic();
+  }
+
+  void _endVoice() {
+    if (session.status
+        case SessionStatus.connecting ||
+            SessionStatus.lobby ||
+            SessionStatus.playing) {
+      return;
+    }
+    voice?.hangUp();
+  }
 
   Future<void> _leave(BuildContext context) async {
     final s = Strings.of(context);
@@ -47,6 +89,7 @@ class GameScreen extends StatelessWidget {
     }
     // Offline games stay saved. A room that never connected has nothing to
     // tell anyone, and a resumed one must stay resumable.
+    voice?.hangUp();
     if (!offline && running) await session.leave();
     if (context.mounted) Navigator.of(context).pop();
   }
@@ -67,6 +110,7 @@ class GameScreen extends StatelessWidget {
             child: switch (session.status) {
               SessionStatus.playing when session.view != null => TableView(
                 session,
+                voice: voice,
                 onLeave: leave,
               ),
               SessionStatus.connecting => _Notice(
@@ -74,8 +118,11 @@ class GameScreen extends StatelessWidget {
                 busy: true,
                 onBack: leave,
               ),
-              SessionStatus.lobby ||
-              SessionStatus.playing => _Lobby(session, onLeave: leave),
+              SessionStatus.lobby || SessionStatus.playing => _Lobby(
+                session,
+                voice: voice,
+                onLeave: leave,
+              ),
               SessionStatus.noConnection => _Notice(
                 text: s.noConnection,
                 onBack: leave,
@@ -135,8 +182,9 @@ class _Notice extends StatelessWidget {
 }
 
 class _Lobby extends StatelessWidget {
-  const _Lobby(this.session, {required this.onLeave});
+  const _Lobby(this.session, {required this.voice, required this.onLeave});
   final GameSession session;
+  final VoiceRoom? voice;
   final VoidCallback onLeave;
 
   @override
@@ -146,79 +194,84 @@ class _Lobby extends StatelessWidget {
     final muted = context.text.bodyMedium!.copyWith(
       color: context.colors.onSurfaceVariant,
     );
-    return ListView(
-      padding: const EdgeInsets.all(AppTokens.lg),
+    return Column(
       children: [
-        Align(
-          alignment: Alignment.centerLeft,
-          child: IconButton(
-            tooltip: s.leave,
-            onPressed: onLeave,
-            icon: const Icon(Icons.arrow_back_rounded),
-          ),
-        ),
-        const SizedBox(height: AppTokens.base),
-        Text(s.shareCode, style: context.text.headlineSmall),
-        const SizedBox(height: AppTokens.base),
-        Panel(
-          child: Row(
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(
+              AppTokens.lg,
+              AppTokens.sm,
+              AppTokens.lg,
+              AppTokens.sm,
+            ),
             children: [
-              Expanded(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: SelectableText(
-                    session.code ?? '',
-                    style: context.text.displayMedium!.copyWith(
-                      letterSpacing: 6,
-                      color: context.colors.primary,
+              Row(
+                children: [
+                  IconButton(
+                    tooltip: s.leave,
+                    onPressed: onLeave,
+                    icon: const Icon(Icons.arrow_back_rounded),
+                  ),
+                  const Spacer(),
+                  if (voice case final voice?) ...[
+                    SoundButton(voice),
+                    const SizedBox(width: AppTokens.xs),
+                    MicButton(voice),
+                    const SizedBox(width: AppTokens.xs),
+                  ],
+                  ChatButton(session, voice: voice),
+                ],
+              ),
+              const SizedBox(height: AppTokens.sm),
+              Text(s.shareCode, style: context.text.headlineSmall),
+              const SizedBox(height: AppTokens.md),
+              InvitePanel(session.code ?? ''),
+              const SizedBox(height: AppTokens.md),
+              for (final (i, seat) in session.seats.indexed) ...[
+                Panel(
+                  padding: EdgeInsets.zero,
+                  child: ListTile(
+                    leading: Icon(
+                      seat.kind == SeatKind.open
+                          ? Icons.event_seat_outlined
+                          : Icons.person_rounded,
+                      color: seat.kind == SeatKind.open
+                          ? context.colors.outline
+                          : context.colors.primary,
                     ),
+                    title: Text(
+                      seat.kind == SeatKind.open ? s.openSeat : seat.name,
+                      style: seat.kind == SeatKind.open
+                          ? muted
+                          : context.text.titleMedium,
+                    ),
+                    trailing: voice == null ? null : TalkingMark(voice!, i),
                   ),
                 ),
-              ),
-              IconButton(
-                tooltip: s.copyCode,
-                icon: const Icon(Icons.copy_rounded),
-                onPressed: () {
-                  Clipboard.setData(ClipboardData(text: session.code ?? ''));
-                  ScaffoldMessenger.of(
-                    context,
-                  ).showSnackBar(SnackBar(content: Text(s.copied)));
-                },
-              ),
+                const SizedBox(height: AppTokens.sm),
+              ],
             ],
           ),
         ),
-        const SizedBox(height: AppTokens.lg),
-        for (final seat in session.seats) ...[
-          Panel(
-            padding: EdgeInsets.zero,
-            child: ListTile(
-              leading: Icon(
-                seat.kind == SeatKind.open
-                    ? Icons.event_seat_outlined
-                    : Icons.person_rounded,
-                color: seat.kind == SeatKind.open
-                    ? context.colors.outline
-                    : context.colors.primary,
-              ),
-              title: Text(
-                seat.kind == SeatKind.open ? s.openSeat : seat.name,
-                style: seat.kind == SeatKind.open
-                    ? muted
-                    : context.text.titleMedium,
-              ),
-            ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppTokens.lg,
+            AppTokens.sm,
+            AppTokens.lg,
+            AppTokens.base,
           ),
-          const SizedBox(height: AppTokens.sm),
-        ],
-        const SizedBox(height: AppTokens.base),
-        if (session is HostSession) ...[
-          FilledButton(onPressed: session.start, child: Text(s.start)),
-          const SizedBox(height: AppTokens.sm),
-          Text(s.botFills, textAlign: TextAlign.center, style: muted),
-        ] else
-          Text(s.waitingStart, textAlign: TextAlign.center, style: muted),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (session is HostSession) ...[
+                FilledButton(onPressed: session.start, child: Text(s.start)),
+                const SizedBox(height: AppTokens.sm),
+                Text(s.botFills, textAlign: TextAlign.center, style: muted),
+              ] else
+                Text(s.waitingStart, textAlign: TextAlign.center, style: muted),
+            ],
+          ),
+        ),
       ],
     );
   }

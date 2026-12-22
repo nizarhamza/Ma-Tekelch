@@ -209,6 +209,119 @@ class Strings {
     'Waiting for the room\'s creator to come back...',
   );
 
+  String get qrLabel => _t('QR code', 'QR code', 'QR code');
+  String get qrHint => _t(
+    'S7abek ysawrouh bel camera',
+    'Tes amis le scannent avec leur appareil photo',
+    'Friends scan it with their camera',
+  );
+  String get shareLink =>
+      _t('Ab3ath el lien', 'Partager le lien', 'Share the link');
+  String inviteText(String code, String link) => _t(
+    'Ija nal3bou Ma Tekelch! Code: $code\n$link',
+    'Viens jouer à Ma Tekelch avec moi ! Code : $code\n$link',
+    'Come and play Ma Tekelch with me! Code: $code\n$link',
+  );
+  String get leaveFirst => _t(
+    'Okhrej mel partie hedhi 9bal.',
+    'Quitte d\'abord cette partie pour rejoindre l\'autre.',
+    'Leave this game first to join the other one.',
+  );
+
+  String get chat => _t('Messages', 'Messages', 'Messages');
+  String unread(int n) => n == 1
+      ? _t('Message jdid', '1 nouveau message', '1 new message')
+      : _t('$n messages jdod', '$n nouveaux messages', '$n new messages');
+  String get chatHint => _t('Ekteb...', 'Écris un message', 'Write a message');
+  String get chatEmpty => _t(
+    'Mazel 7ad ma kteb chay.',
+    'Personne n\'a encore écrit.',
+    'Nobody has written anything yet.',
+  );
+  String get send => _t('Ab3ath', 'Envoyer', 'Send');
+  String get sending => _t('Yetba3ath...', 'Envoi en cours', 'Sending');
+  String get micOpen => _t('7ell el micro', 'Ouvrir le micro', 'Open the mic');
+  String get micClose =>
+      _t('Sakker el micro', 'Couper le micro', 'Close the mic');
+  String get micRefused => _t(
+    'El micro ma t7allech. Chouf el autorisation fi réglages mta3 el telifoun.',
+    'Le micro n\'a pas pu s\'ouvrir. Autorise-le dans les réglages du '
+        'téléphone.',
+    'The mic could not be opened. Allow it in the phone\'s settings.',
+  );
+  String get soundOn =>
+      _t('Esma3 el la3ebin', 'Écouter les joueurs', 'Hear the players');
+  String get soundOff => _t(
+    'Ma tesma3ch el la3ebin',
+    'Ne plus écouter les joueurs',
+    'Mute the players',
+  );
+  String get talking => _t('Micro ma7loul', 'Micro ouvert', 'Mic open');
+  String get notHeard => _t(
+    'Sotou ma yousselch',
+    'Le son ne passe pas',
+    'The sound does not get through',
+  );
+
+  String get account => _t('Compte', 'Compte', 'Account');
+  String get accountHint => _t(
+    'Odkhel b compte Google bech esmek w stats mta3ek yab9aw ken tbaddel '
+        'telifoun. Mouch lezem bech tal3eb.',
+    'Connecte-toi pour garder ton nom et tes statistiques si tu changes de '
+        'téléphone. Ce n\'est pas obligatoire pour jouer.',
+    'Sign in to keep your name and statistics when you change phones. You can '
+        'play without it.',
+  );
+  String get signInGoogle =>
+      _t('Odkhel b Google', 'Continuer avec Google', 'Continue with Google');
+  String get signOut => _t('Okhrej', 'Se déconnecter', 'Sign out');
+  String get signOutTitle =>
+      _t('Tokhrej mel compte?', 'Se déconnecter ?', 'Sign out?');
+  String get signOutBody => _t(
+    'Stats mta3ek yab9aw fel compte, w yarj3ou ki todkhel marra okhra.',
+    'Tes statistiques restent dans ton compte et reviennent à la prochaine '
+        'connexion.',
+    'Your statistics stay in your account and come back when you sign in '
+        'again.',
+  );
+  String get saved =>
+      _t('Kol chay met7afedh', 'Tout est enregistré', 'Everything is saved');
+  String get saving => _t('Yetsajjel...', 'Enregistrement...', 'Saving...');
+  String get googleNotSetUp => _t(
+    'Connexion b Google mazelt ma t7adhretch.',
+    'La connexion avec Google n\'est pas encore configurée.',
+    'Google sign-in is not set up yet.',
+  );
+  String get accountFailed => _t(
+    'Ma najjamnech nousslou lel compte. Chouf el internet.',
+    'Compte inaccessible pour le moment. Vérifie ta connexion.',
+    'Your account cannot be reached right now. Check your connection.',
+  );
+
+  String updateTitle(String v) =>
+      _t('Version $v jdida', 'Version $v disponible', 'Version $v is out');
+  String updateBody(int mb) => _t(
+    '$mb Mo. El stats mta3ek yab9aw.',
+    '$mb Mo. Tes statistiques sont conservées.',
+    '$mb MB. Your statistics are kept.',
+  );
+  String get update => _t('Mise à jour', 'Mettre à jour', 'Update');
+  String updateLoading(int percent) => _t(
+    'Yet7ammel... $percent %',
+    'Téléchargement... $percent %',
+    'Downloading... $percent%',
+  );
+  String get updateInstalling => _t(
+    'Wafe9 3al installation ki Android yes2lek.',
+    'Accepte l\'installation quand Android te le demande.',
+    'Accept the installation when Android asks.',
+  );
+  String get updateFailed => _t(
+    'El mise à jour ma kemletch.',
+    'La mise à jour n\'a pas abouti.',
+    'The update did not go through.',
+  );
+
   String round(int n) => _t('Tour $n / 20', 'Tour $n / 20', 'Round $n / 20');
   String get you => _t('Enti', 'Toi', 'You');
 

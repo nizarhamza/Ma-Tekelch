@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#05080c">
+<meta name="referrer" content="no-referrer">
+<title>Ma Tekelch</title>
+<meta name="description" content="A Tunisian card game for 4 players.">
+<meta property="og:title" content="Ma Tekelch">
+<meta property="og:description" content="Come and play! A Tunisian card game for 4 players.">
+<meta property="og:image" content="https://nizarhamza.github.io/Ma-Tekelch/icon.png">
+<link rel="icon" href="icon.png">
+<style>
+  * { box-sizing: border-box; margin: 0 }
+  body { min-height: 100svh; display: grid; place-items: center; padding: 24px;
+    background: #05080c; color: #f6f1e6; font: 17px/1.5 system-ui, sans-serif }
+  main { width: 100%; max-width: 380px; text-align: center }
+  img { width: 88px; height: 88px; border-radius: 20px }
+  h1 { font: 600 32px/1.15 Georgia, serif; margin: 16px 0 8px; text-wrap: balance }
+  p { color: #a6abb0; text-wrap: pretty }
+  #room { margin: 24px 0; padding: 20px; border: 1px solid #e9bc6233; border-radius: 18px;
+    background: linear-gradient(135deg, #121a21, #0a0f14) }
+  #code { color: #e9bc62; font: 600 40px/1.2 Georgia, serif; letter-spacing: 6px; margin-right: -6px }
+  a.button { display: block; padding: 15px 24px; margin-top: 12px; border-radius: 99px;
+    font-weight: 700; text-decoration: none; color: #e9bc62; border: 1px solid #7d6a42 }
+  a.main { color: #1c1300; border: 0; background: linear-gradient(135deg, #fbe3a6, #e9bc62 45%, #c98f2e) }
+  a:focus-visible { outline: 3px solid #f6f1e6; outline-offset: 3px }
+  small { display: block; margin-top: 20px; color: #a6abb0 }
+  [hidden] { display: none !important }
+</style>
+</head>
+<body>
+<main>
+  <img src="icon.png" alt="" width="88" height="88">
+  <h1 id="title">Ma Tekelch</h1>
+  <p id="intro">A Tunisian card game for 4 players.</p>
+  <div id="room" hidden><p id="label">Room code</p><div id="code"></div></div>
+  <a class="button main" id="open" hidden>Open the app</a>
+  <a class="button" id="get" href="https://github.com/nizarhamza/Ma-Tekelch/releases/latest">Download for Android</a>
+  <small id="note">After installing, come back to this page and tap "Open the app".</small>
+</main>
+<script>
+  const french = (navigator.language || '').toLowerCase().startsWith('fr');
+  if (french) {
+    document.documentElement.lang = 'fr';
+    const text = { intro: 'Un jeu de cartes tunisien pour 4 joueurs.', label: 'Code de la table',
+      open: 'Ouvrir l\'application', get: 'Télécharger pour Android',
+      note: 'Après l\'installation, reviens sur cette page et touche "Ouvrir l\'application".' };
+    for (const id in text) document.getElementById(id).textContent = text[id];
+  }
+  function show() {
+    const code = location.hash.slice(1).toUpperCase();
+    const valid = /^[A-HJ-NP-Z2-9]{5}$/.test(code);
+    document.getElementById('room').hidden = !valid;
+    document.getElementById('open').hidden = !valid;
+    document.getElementById('note').hidden = !valid;
+    if (!valid) return;
+    document.getElementById('title').textContent = french ? 'On joue ensemble ?' : 'Come and play!';
+    document.getElementById('code').textContent = code;
+    document.getElementById('open').href = /android/i.test(navigator.userAgent)
+      ? 'intent://join/' + code + '#Intent;scheme=matekelch;package=com.yakel.yakel;end'
+      : 'matekelch://join/' + code;
+  }
+  addEventListener('hashchange', show);
+  show();
+</script>
+</body>
+</html>
