@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
+import '../game/bot.dart';
 import '../game/cards.dart';
 import 'strings.dart';
 import 'theme.dart';
@@ -289,25 +290,35 @@ class _BackPainter extends CustomPainter {
   bool shouldRepaint(_BackPainter old) => old.color != color;
 }
 
-/// Stands for a bot: a playing card with a face.
+/// Stands for a bot: a playing card with a face that shows its level.
 class BotIcon extends StatelessWidget {
-  const BotIcon({super.key, required this.size, required this.label});
+  const BotIcon({
+    super.key,
+    required this.size,
+    this.level = BotLevel.medium,
+    this.label,
+  });
   final double size;
-  final String label;
+  final BotLevel level;
+  final String? label;
 
   @override
   Widget build(BuildContext context) => Semantics(
     label: label,
     child: CustomPaint(
       size: Size(size * 0.8, size),
-      painter: _BotPainter(context.colors.primary),
+      painter: _BotPainter(
+        level == BotLevel.hell ? context.colors.error : context.colors.primary,
+        level,
+      ),
     ),
   );
 }
 
 class _BotPainter extends CustomPainter {
-  const _BotPainter(this.color);
+  const _BotPainter(this.color, this.level);
   final Color color;
+  final BotLevel level;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -317,21 +328,49 @@ class _BotPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
       ..strokeWidth = 9;
-    canvas
-      ..drawRRect(
-        RRect.fromLTRBR(5, 5, 75, 95, const Radius.circular(17)),
-        line,
-      )
-      ..drawCircle(const Offset(28, 41), 7.5, Paint()..color = color)
-      ..drawCircle(const Offset(52, 41), 7.5, Paint()..color = color)
-      ..drawPath(
-        Path()
+    canvas.drawRRect(
+      RRect.fromLTRBR(5, 5, 75, 95, const Radius.circular(17)),
+      line,
+    );
+    line.strokeWidth = 8;
+    final mouth = Path();
+    switch (level) {
+      // Laughs with closed eyes.
+      case BotLevel.easy:
+        for (final x in const [28.0, 52.0]) {
+          canvas.drawPath(
+            Path()
+              ..moveTo(x - 8, 44)
+              ..quadraticBezierTo(x, 30, x + 8, 44),
+            line,
+          );
+        }
+        mouth
+          ..moveTo(23, 60)
+          ..quadraticBezierTo(40, 87, 57, 60)
+          ..close();
+      case BotLevel.medium:
+        canvas
+          ..drawCircle(const Offset(28, 41), 7.5, Paint()..color = color)
+          ..drawCircle(const Offset(52, 41), 7.5, Paint()..color = color);
+        mouth
           ..moveTo(26, 64)
-          ..quadraticBezierTo(40, 77, 54, 64),
-        line..strokeWidth = 8,
-      );
+          ..quadraticBezierTo(40, 77, 54, 64);
+      // Frowns.
+      case BotLevel.hell:
+        canvas
+          ..drawLine(const Offset(20, 28), const Offset(34, 37), line)
+          ..drawLine(const Offset(60, 28), const Offset(46, 37), line)
+          ..drawCircle(const Offset(28, 48), 6.5, Paint()..color = color)
+          ..drawCircle(const Offset(52, 48), 6.5, Paint()..color = color);
+        mouth
+          ..moveTo(26, 74)
+          ..quadraticBezierTo(40, 61, 54, 74);
+    }
+    canvas.drawPath(mouth, line);
   }
 
   @override
-  bool shouldRepaint(_BotPainter old) => old.color != color;
+  bool shouldRepaint(_BotPainter old) =>
+      old.color != color || old.level != level;
 }

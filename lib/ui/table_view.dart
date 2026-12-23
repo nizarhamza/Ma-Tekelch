@@ -1016,7 +1016,11 @@ class PlayerBadge extends StatelessWidget {
               children: [
                 if (player.kind == SeatKind.bot || !player.online) ...[
                   if (player.online)
-                    BotIcon(size: 15, label: s.bot)
+                    BotIcon(
+                      size: 15,
+                      level: player.level,
+                      label: '${s.bot}, ${s.level(player.level)}',
+                    )
                   else
                     Icon(
                       Icons.wifi_off_rounded,

@@ -42,13 +42,21 @@ const roundLimit = Duration(seconds: 30);
 enum SeatKind { open, human, bot }
 
 class Seat {
-  Seat(this.kind, this.name, {this.id, this.online = true});
+  Seat(
+    this.kind,
+    this.name, {
+    this.id,
+    this.online = true,
+    this.level = BotLevel.medium,
+  });
 
   factory Seat.fromJson(Map<String, dynamic> json) => Seat(
     SeatKind.values[json['kind'] as int],
     json['name'] as String,
     id: json['id'] as String?,
     online: json['online'] as bool,
+    // Unknown in games and rooms of older versions.
+    level: BotLevel.values.asNameMap()[json['level']] ?? BotLevel.medium,
   );
 
   SeatKind kind;
@@ -57,6 +65,10 @@ class Seat {
   /// Private id of a guest's device. Null for the host, bots and open seats.
   String? id;
   bool online;
+
+  /// Of the bot that sits here, or will if nobody takes this open seat. A bot
+  /// that covers for a person is always medium.
+  BotLevel level;
   DateTime lastSeen = clock.now();
 
   /// A bot plays this seat, for good or until the person reconnects.
@@ -66,6 +78,7 @@ class Seat {
     'kind': kind.index,
     'name': name,
     'online': online,
+    'level': level.name,
     if (withId) 'id': id,
   };
 }
@@ -188,6 +201,9 @@ abstract class GameSession extends ChangeNotifier {
   /// Before the start, the host decides who sits where.
   void moveSeat(int from, int to) {}
 
+  /// Before the start, the host decides how well the bot in an open seat plays.
+  void setLevel(int seat, BotLevel level) {}
+
   /// The host sends the guest in [seat] away, who cannot come back.
   void remove(int seat) {}
 
@@ -223,15 +239,25 @@ abstract class _Session extends GameSession {
   }
 }
 
-typedef BotMove = Future<int> Function(GameView view);
+/// What a bot has to know for its move: the table as it sees it, how well it
+/// plays, and in which seats people sit.
+typedef BotTask = ({GameView view, BotLevel level, List<int> people});
+
+typedef BotMove = Future<int> Function(BotTask task);
 
 /// Runs the bot away from the UI thread so animations stay smooth.
-Future<int> backgroundBotMove(GameView view) => compute(botMove, view);
+Future<int> backgroundBotMove(BotTask task) => compute(botMove, task);
 
 /// A card id while playing, a mode index while choosing.
-int botMove(GameView view) => view.phase == Phase.choosing
-    ? Bot().chooseMode(view).index
-    : Bot().chooseCard(view).id;
+int botMove(BotTask task) {
+  final bot = Bot(level: task.level, people: task.people);
+  return task.view.phase == Phase.choosing
+      ? bot.chooseMode(task.view).index
+      : bot.chooseCard(task.view).id;
+}
+
+/// Three of the level that bots have when nobody chose one.
+const mediumBots = [BotLevel.medium, BotLevel.medium, BotLevel.medium];
 
 class Pace {
   const Pace({
@@ -306,9 +332,10 @@ class HostSession extends _Session {
     String? id,
   }) : id = id ?? randomCode(20);
 
-  /// This phone against three bots.
+  /// This phone against three bots, whose [levels] are in the order of play.
   factory HostSession.offline({
     required String name,
+    List<BotLevel> levels = mediumBots,
     Pace pace = const Pace(),
     BotMove think = backgroundBotMove,
     void Function(Map<String, dynamic>?)? onSave,
@@ -322,8 +349,8 @@ class HostSession extends _Session {
       onSave: onSave,
     );
     s.seats = [Seat(SeatKind.human, name)];
-    for (var i = 0; i < 3; i++) {
-      s.seats.add(s._botSeat());
+    for (final level in levels) {
+      s.seats.add(s._botSeat(level: level));
     }
     s._engine = GameEngine(random: random);
     s.status = SessionStatus.playing;
@@ -331,11 +358,13 @@ class HostSession extends _Session {
     return s;
   }
 
-  /// Opens a room and waits in the lobby. Call [connect] next.
+  /// Opens a room and waits in the lobby. Call [connect] next. The [levels]
+  /// are for bots in the seats that nobody takes.
   factory HostSession.online({
     required String name,
     required String code,
     required RoomTransport transport,
+    List<BotLevel> levels = mediumBots,
     String? id,
     Pace pace = const Pace(),
     BotMove think = backgroundBotMove,
@@ -351,7 +380,7 @@ class HostSession extends _Session {
     );
     s.seats = [
       Seat(SeatKind.human, name),
-      for (var i = 0; i < 3; i++) Seat(SeatKind.open, ''),
+      for (final level in levels) Seat(SeatKind.open, '', level: level),
     ];
     return s;
   }
@@ -587,7 +616,9 @@ class HostSession extends _Session {
   void start() {
     if (status != SessionStatus.lobby) return;
     for (var i = 0; i < 4; i++) {
-      if (seats[i].kind == SeatKind.open) seats[i] = _botSeat();
+      if (seats[i].kind == SeatKind.open) {
+        seats[i] = _botSeat(level: seats[i].level);
+      }
     }
     _engine = GameEngine();
     status = SessionStatus.playing;
@@ -595,9 +626,13 @@ class HostSession extends _Session {
   }
 
   /// No two players share a name. The names in [before] are not used either.
-  Seat _botSeat([Iterable<String> before = const []]) => Seat(
+  Seat _botSeat({
+    Iterable<String> before = const [],
+    BotLevel level = BotLevel.medium,
+  }) => Seat(
     SeatKind.bot,
     pickBotName([...before, for (final s in seats) s.name]),
+    level: level,
   );
 
   /// The player at [from] goes to [to], and those in between move up.
@@ -609,6 +644,14 @@ class HostSession extends _Session {
     for (final c in _chat) {
       c.message.seat = seats.indexOf(before[c.message.seat]);
     }
+    _changed();
+  }
+
+  @override
+  void setLevel(int seat, BotLevel level) {
+    if (_ended || status != SessionStatus.lobby) return;
+    if (seats[seat].kind != SeatKind.open) return;
+    seats[seat].level = level;
     _changed();
   }
 
@@ -637,13 +680,17 @@ class HostSession extends _Session {
       // Other opponents sit down.
       final before = [for (final s in seats) s.name];
       for (final (i, s) in seats.indexed) {
-        if (s.kind == SeatKind.bot) seats[i] = _botSeat(before);
+        if (s.kind == SeatKind.bot) {
+          seats[i] = _botSeat(before: before, level: s.level);
+        }
       }
       _engine = GameEngine();
     } else {
       // Friends may take the places of the bots before the next start.
       for (final (i, s) in seats.indexed) {
-        if (s.kind == SeatKind.bot) seats[i] = Seat(SeatKind.open, '');
+        if (s.kind == SeatKind.bot) {
+          seats[i] = Seat(SeatKind.open, '', level: s.level);
+        }
       }
       _next?.cancel();
       _engine = null;
@@ -795,7 +842,15 @@ class HostSession extends _Session {
 
   Future<void> _botTurn(GameEngine engine, int seat) async {
     final planned = _revision;
-    final move = await think(engine.viewFor(seat));
+    final player = seats[seat];
+    final move = await think((
+      view: engine.viewFor(seat),
+      level: player.kind == SeatKind.bot ? player.level : BotLevel.medium,
+      people: [
+        for (final (i, s) in seats.indexed)
+          if (s.kind == SeatKind.human) i,
+      ],
+    ));
     // The person may have come back while the bot was thinking.
     if (_ended || planned != _revision) return;
     _act(() {
@@ -1240,7 +1295,7 @@ class GuestSession extends _Session {
           if (i == mine)
             Seat(SeatKind.human, s.name)
           else if (i != theirs)
-            Seat(s.kind, s.name, id: ids[i], online: s.online)
+            Seat(s.kind, s.name, id: ids[i], online: s.online, level: s.level)
           else if (!hostLeft)
             Seat(SeatKind.human, s.name, id: host, online: false)
           else if (_confirmed == null)
@@ -1699,6 +1754,8 @@ class Room extends GameSession {
   void start() => _now.start();
   @override
   void moveSeat(int from, int to) => _now.moveSeat(from, to);
+  @override
+  void setLevel(int seat, BotLevel level) => _now.setLevel(seat, level);
   @override
   void remove(int seat) => _now.remove(seat);
   @override

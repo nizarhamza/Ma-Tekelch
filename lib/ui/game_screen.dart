@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import '../session/session.dart';
 import '../session/voice.dart';
 import '../sound.dart';
+import 'bot_levels.dart';
+import 'card_widgets.dart';
 import 'panels.dart';
 import 'room_tools.dart';
 import 'strings.dart';
@@ -356,6 +358,14 @@ class _SeatRow extends StatelessWidget {
     final colors = context.colors;
     final seat = session.seats[index];
     final open = seat.kind == SeatKind.open;
+    final name = Text(
+      open ? s.openSeat : seat.name,
+      style: open
+          ? context.text.bodyMedium!.copyWith(color: colors.onSurfaceVariant)
+          : context.text.titleMedium,
+    );
+    // The name and the level of the bot need a line each in little room.
+    final stacked = open && AppTokens.stacked(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: AppTokens.sm),
       child: Panel(
@@ -382,16 +392,18 @@ class _SeatRow extends StatelessWidget {
               ),
               const SizedBox(width: AppTokens.md),
               Expanded(
-                child: Text(
-                  open ? s.openSeat : seat.name,
-                  style: open
-                      ? context.text.bodyMedium!.copyWith(
-                          color: colors.onSurfaceVariant,
-                        )
-                      : context.text.titleMedium,
-                ),
+                child: stacked
+                    ? Padding(
+                        padding: const EdgeInsets.only(top: AppTokens.sm),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [name, _BotLevel(session, index)],
+                        ),
+                      )
+                    : name,
               ),
               if (voice case final voice?) TalkingMark(voice, index),
+              if (open && !stacked) _BotLevel(session, index),
               if (mayRemove(session, index))
                 IconButton(
                   tooltip: s.remove(seat.name),
@@ -416,6 +428,40 @@ class _SeatRow extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// How well the bot will play that takes an open seat. The host may change it.
+class _BotLevel extends StatelessWidget {
+  const _BotLevel(this.session, this.index);
+  final GameSession session;
+  final int index;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Strings.of(context);
+    final level = session.seats[index].level;
+    final row = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 48),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          BotIcon(size: 20, level: level, label: s.bot),
+          const SizedBox(width: AppTokens.sm),
+          Flexible(
+            child: session.isHost
+                ? LevelLabel(s.level(level))
+                : Text(s.level(level), style: context.text.titleSmall),
+          ),
+        ],
+      ),
+    );
+    if (!session.isHost) return row;
+    return LevelMenu(
+      level: level,
+      onChanged: (level) => session.setLevel(index, level),
+      child: row,
     );
   }
 }

@@ -80,9 +80,12 @@ class LocalRealtime {
   }
 }
 
-Future<int> quickMove(GameView v) async => v.phase == Phase.choosing
-    ? v.modesLeft(v.seat).first.index
-    : v.playable.first.id;
+Future<int> quickMove(BotTask task) async {
+  final v = task.view;
+  return v.phase == Phase.choosing
+      ? v.modesLeft(v.seat).first.index
+      : v.playable.first.id;
+}
 
 void autoPlay(GameSession s) {
   final v = s.view;

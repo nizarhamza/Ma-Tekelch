@@ -3,23 +3,54 @@ import 'dart:math';
 import 'cards.dart';
 import 'engine.dart';
 
-/// A computer player. It only ever sees a [GameView], so it cannot cheat.
+/// How well a bot plays. Stored and sent by name, so the order may change.
+enum BotLevel { easy, medium, hell }
+
+/// A computer player. It only ever sees a [GameView], so it cannot cheat,
+/// whatever its level.
 ///
-/// It imagines many ways the hidden cards could be dealt, plays each one to
-/// the end with the quick habits of an experienced player, and keeps the
-/// choice that costs least.
+/// - Easy plays by quick habits, and often without thinking at all.
+/// - Medium imagines many ways the hidden cards could be dealt, plays each one
+///   to the end with those habits, and keeps the choice that costs least.
+/// - Hell does the same, but believes most in the deals that explain what the
+///   others have played, and would rather give points to people than to bots.
 class Bot {
   Bot({
+    this.level = BotLevel.medium,
+    this.people = const [],
     Random? random,
-    this.samples = 200,
-    this.budget = const Duration(milliseconds: 200),
-  }) : _random = random ?? Random();
+    int? samples,
+    Duration? budget,
+  }) : _random = random ?? Random(),
+       samples =
+           samples ??
+           switch (level) {
+             BotLevel.easy => 6,
+             BotLevel.medium => 200,
+             BotLevel.hell => 300,
+           },
+       budget =
+           budget ?? Duration(milliseconds: level == BotLevel.hell ? 400 : 200);
 
+  final BotLevel level;
+
+  /// The seats of the people, for [BotLevel.hell].
+  final List<int> people;
   final Random _random;
 
   /// Deals to imagine for one decision, fewer if [budget] runs out first.
   final int samples;
   final Duration budget;
+
+  /// How often an easy bot plays any card.
+  static const _slip = 0.25;
+
+  /// What a point eaten by a person is worth to a bot of level hell, compared
+  /// to one that it does not eat itself.
+  static const _spite = 0.5;
+
+  /// Deals that hell looks at for each one that it plays to the end.
+  static const _choice = 4;
 
   PlayingCard chooseCard(GameView view) {
     final options = view.playable;
@@ -27,17 +58,31 @@ class Bot {
     if (options.length == 1) return options.single;
 
     final now = _Table.fromView(view);
+    if (level == BotLevel.easy) {
+      if (_random.nextDouble() < _slip) {
+        return options[_random.nextInt(options.length)];
+      }
+      now._hands[view.seat] = _set(view.hand);
+      return PlayingCard.fromId(now._quickMove());
+    }
+
     final table = _Table();
     final costs = List.filled(options.length, 0.0);
-    _imagine(_Dealer(view, _random), (hands) {
+    void visit(List<int> hands, int times) {
       for (var o = 0; o < options.length; o++) {
         table
           ..copy(now)
           ..setHands(hands)
           ..play(options[o].id);
-        costs[o] += table.finish(view.seat);
+        costs[o] += times * _cost(table, view.seat);
       }
-    });
+    }
+
+    if (level == BotLevel.hell) {
+      _imagineLikely(view, visit);
+    } else {
+      _imagine(_Dealer(view, _random), (hands) => visit(hands, 1));
+    }
     return options[_lowest(costs)];
   }
 
@@ -52,7 +97,7 @@ class Bot {
         table
           ..start(options[o], view.seat)
           ..setHands(hands);
-        costs[o] += table.finish(view.seat);
+        costs[o] += _cost(table, view.seat);
       }
     });
     // Every mode has to be played once, so add what the others will cost
@@ -62,6 +107,19 @@ class Bot {
       costs[o] = costs[o] / deals + _laterCost[all & ~(1 << options[o].index)];
     }
     return options[_lowest(costs)];
+  }
+
+  /// Plays [table] to the end. Returns how bad that is for [seat].
+  double _cost(_Table table, int seat) {
+    final cost = table.finish(seat);
+    if (level != BotLevel.hell) return cost;
+    var eaten = 0, count = 0;
+    for (final s in people) {
+      if (s == seat) continue;
+      eaten += table._cost[s];
+      count++;
+    }
+    return count == 0 ? cost : cost - _spite * eaten / count;
   }
 
   int _imagine(_Dealer dealer, void Function(List<int> hands) visit) {
@@ -75,12 +133,82 @@ class Bot {
     return done;
   }
 
+  /// Imagines many deals and visits some of them, mostly the likely ones.
+  /// A deal that stands for several is visited once, with their number.
+  void _imagineLikely(
+    GameView view,
+    void Function(List<int> hands, int times) visit,
+  ) {
+    final clock = Stopwatch()..start();
+    final dealer = _Dealer(view, _random);
+    final reader = _Reader(view);
+    final deals = <List<int>>[];
+    final chances = <double>[];
+    var sum = 0.0;
+    while (deals.length < samples * _choice) {
+      final hands = List.of(dealer.deal());
+      final chance = reader.chance(hands);
+      deals.add(hands);
+      chances.add(chance);
+      sum += chance;
+      // A slow phone keeps most of the time for playing them.
+      if (deals.length % 16 == 0 && clock.elapsed * 3 > budget) break;
+    }
+
+    // The deals are in random order, so it does no harm to stop early.
+    final step = sum / min(samples, deals.length);
+    var at = _random.nextDouble() * step;
+    var done = 0;
+    for (var i = 0; i < deals.length; i++) {
+      var times = 0;
+      for (at -= chances[i]; at < 0; at += step) {
+        times++;
+      }
+      if (times == 0) continue;
+      visit(deals[i], times);
+      if (++done % 16 == 0 && clock.elapsed > budget) break;
+    }
+  }
+
   static int _lowest(List<double> costs) {
     var best = 0;
     for (var i = 1; i < costs.length; i++) {
       if (costs[i] < costs[best]) best = i;
     }
     return best;
+  }
+}
+
+/// Judges from what the others have played which cards they may still hold.
+class _Reader {
+  _Reader(this._view) : _tricks = [..._view.pastTricks, _view.trick] {
+    for (final trick in _tricks) {
+      for (final p in trick) {
+        _played[p.seat] |= 1 << p.card.id;
+      }
+    }
+  }
+
+  final GameView _view;
+  final List<List<PlayedCard>> _tricks;
+  final _played = List.filled(4, 0);
+  final _table = _Table();
+
+  /// How likely the others are to play as they did if [hands] are what they
+  /// still hold. Only good for comparing deals.
+  double chance(List<int> hands) {
+    _table.start(_view.mode!, _view.chooser);
+    for (var s = 0; s < 4; s++) {
+      _table._hands[s] = hands[s] | _played[s];
+    }
+    var result = 1.0;
+    for (final trick in _tricks) {
+      for (final p in trick) {
+        if (p.seat != _view.seat) result *= _table._chanceOf(p.card.id);
+        _table.play(p.card.id);
+      }
+    }
+    return result;
   }
 }
 
@@ -382,33 +510,68 @@ class _Table {
     return _cost[seat] - others / 12;
   }
 
-  int _quickMove() {
+  /// What the player whose turn it is may play.
+  int get _options {
     final hand = _hands[_turn];
-    var options = hand;
-    var follows = false;
-    if (_led >= 0) {
-      final same = hand & (255 << (_led * 8));
-      if (same != 0) {
-        options = same;
-        follows = true;
-      }
-    }
+    if (_led < 0) return hand;
+    final same = hand & (255 << (_led * 8));
+    return same == 0 ? hand : same;
+  }
+
+  /// How much the player whose turn it is likes [card].
+  double _score(int card) {
+    final habits = _habits[_mode.index];
+    if (_led < 0) return _scoreFree(habits.lead, _hands[_turn], card);
+    return card >> 3 == _led
+        ? _scoreFollow(habits.follow, card)
+        : _scoreFree(habits.discard, _hands[_turn], card);
+  }
+
+  int _quickMove() {
+    final options = _options;
     if (options & (options - 1) == 0) return options.bitLength - 1;
 
-    final habits = _habits[_mode.index];
     var best = -1;
     var bestScore = double.negativeInfinity;
-    for (var card = 0; card < 32; card++) {
-      if (options & (1 << card) == 0) continue;
-      final score = follows
-          ? _scoreFollow(habits.follow, card)
-          : _scoreFree(_led < 0 ? habits.lead : habits.discard, hand, card);
+    for (var left = options; left != 0; left &= left - 1) {
+      final card = (left & -left).bitLength - 1;
+      final score = _score(card);
       if (score > bestScore) {
         best = card;
         bestScore = score;
       }
     }
     return best;
+  }
+
+  /// How likely the player whose turn it is would play [card]. Each card is
+  /// played less often than the one they like more, by a factor that was
+  /// measured over thousands of rounds for each kind of move.
+  double _chanceOf(int card) {
+    final options = _options;
+    if (options & (options - 1) == 0) return 1;
+    final own = _score(card);
+    var count = 0, better = 0;
+    for (var left = options; left != 0; left &= left - 1) {
+      count++;
+      if (_score((left & -left).bitLength - 1) > own) better++;
+    }
+    final double factor;
+    if (_led < 0) {
+      factor = 0.6;
+    } else if (card >> 3 == _led) {
+      // Whoever goes over the others does it with any card.
+      factor = (card & 7) < _highRank ? 0.5 : 1;
+    } else {
+      factor = count < 4 ? 1 : 0.4;
+    }
+    var chance = 1.0, sum = 0.0, power = 1.0;
+    for (var i = 0; i < count; i++) {
+      if (i == better) chance = power;
+      sum += power;
+      power *= factor;
+    }
+    return chance / sum;
   }
 
   double _worth(int card) {
