@@ -272,7 +272,7 @@ class _SparksPainter extends _ModePainter {
 }
 
 /// The four queens, fanned like the logo: two cards of the dark theme and two
-/// of the light one, in turn. The fan opens, then each queen bows.
+/// of the light one, in turn. The fan closes and opens, then each queen bows.
 class _QueensPainter extends _ModePainter {
   const _QueensPainter(super.at, this.style);
   final TextStyle style;
@@ -284,7 +284,10 @@ class _QueensPainter extends _ModePainter {
   @override
   void draw(Canvas canvas) {
     for (final (i, suit) in _suits.indexed) {
-      final open = _part(at, i * 0.06, 0.45 + i * 0.06, Curves.easeOutBack);
+      final open =
+          1 -
+          _part(at, 0, 0.16, Curves.easeInOut) +
+          _part(at, 0.18 + i * 0.05, 0.42 + i * 0.05, Curves.easeOutBack);
       final bow = sin(_part(at, 0.55 + i * 0.09, 0.73 + i * 0.09) * pi);
       canvas
         ..save()

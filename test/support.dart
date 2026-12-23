@@ -155,7 +155,13 @@ void fullGameByTouch(AppLanguage language) {
     var shotTrick = false, shotRound = false, shotMine = false;
     while (s.view!.phase != Phase.gameDone && steps++ < 3000) {
       final v = s.view!;
-      if (v.myChoice) {
+      if (v.myChoice && v.modesLeft(0).length == 1) {
+        // The last one needs no tap.
+        for (var i = 0; i < 40 && s.view!.myChoice; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        expect(s.view!.myChoice, isFalse);
+      } else if (v.myChoice) {
         await dealt(tester);
         final mode = find.text(strings.mode(v.modesLeft(0).last));
         await tester.ensureVisible(mode);

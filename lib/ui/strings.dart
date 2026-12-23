@@ -397,6 +397,8 @@ class Strings {
   String get away => _t('Ghayeb', 'Absent', 'Away');
   String get chooseMode =>
       _t('Ekhtar el mode', 'Choisis le mode', 'Choose the mode');
+  String get lastMode =>
+      _t('Ba9alek mode wa7ed', 'Ton dernier mode', 'Your last mode');
   String isChoosing(String name) =>
       _t('$name ykhtar...', '$name choisit...', '$name is choosing...');
   String chose(String name, GameMode m) => _t(

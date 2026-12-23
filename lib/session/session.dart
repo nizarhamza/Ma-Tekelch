@@ -505,6 +505,17 @@ class HostSession extends GameSession {
     }
 
     switch (engine.phase) {
+      // Nothing to choose any more, for people neither.
+      case Phase.choosing when engine.modesLeft(engine.chooser).length == 1:
+        after(
+          pace.choose,
+          () => _act(
+            () => engine.chooseMode(
+              engine.chooser,
+              engine.modesLeft(engine.chooser).single,
+            ),
+          ),
+        );
       case Phase.choosing when seats[engine.chooser].automatic:
         after(pace.choose, () => _botTurn(engine, engine.chooser));
       case Phase.playing when seats[engine.turn].automatic:
