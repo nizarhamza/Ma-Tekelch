@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../session/session.dart';
 import '../session/voice.dart';
+import '../sound.dart';
 import 'panels.dart';
 import 'room_tools.dart';
 import 'strings.dart';
@@ -31,12 +32,21 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     session.addListener(_endVoice);
     session.addListener(_followSeat);
+    session.addListener(_hearRoom);
+    session.addListener(_chooseMusic);
+    voice?.addListener(_chooseMusic);
+    _hearRoom();
+    _chooseMusic();
   }
 
   @override
   void dispose() {
     session.removeListener(_endVoice);
     session.removeListener(_followSeat);
+    session.removeListener(_hearRoom);
+    session.removeListener(_chooseMusic);
+    voice?.removeListener(_chooseMusic);
+    _sounds?.music = false;
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -45,6 +55,37 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused) voice?.closeMic();
+  }
+
+  late final _sounds = SoundScope.of(context);
+  ChatMessage? _lastMessage;
+
+  /// How many people are in the room, null before the host said so.
+  int? _people;
+
+  /// Somebody wrote, came in or came back.
+  void _hearRoom() {
+    final first = _people == null;
+    final message = session.chat.where((m) => !m.mine).lastOrNull;
+    if (message != null && message != _lastMessage && !first) {
+      _sounds?.play(Sound.message);
+    }
+    _lastMessage = message;
+    if (session.seats.isEmpty) return;
+    final people = session.seats
+        .where((s) => s.kind == SeatKind.human && s.online)
+        .length;
+    if (!first && people > _people!) _sounds?.play(Sound.join);
+    _people = people;
+  }
+
+  /// During the game, unless people are talking.
+  void _chooseMusic() {
+    final voice = this.voice;
+    final talking =
+        voice != null &&
+        (voice.micOn || !voice.muted && voice.talking.isNotEmpty);
+    _sounds?.music = session.status == SessionStatus.playing && !talking;
   }
 
   late int? _seat = session.seat;

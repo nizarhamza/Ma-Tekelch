@@ -8,6 +8,7 @@ import '../game/cards.dart';
 import '../game/engine.dart';
 import '../session/session.dart';
 import '../session/voice.dart';
+import '../sound.dart';
 import 'card_widgets.dart';
 import 'mode_circle.dart';
 import 'mode_icon.dart';
@@ -76,7 +77,9 @@ class _TableViewState extends State<TableView> with TickerProviderStateMixin {
           // With reduced motion the mode stands still, but just as long.
           animationBehavior: AnimationBehavior.preserve,
         )..addStatusListener((status) {
-          if (status == AnimationStatus.completed) setState(() {});
+          if (status != AnimationStatus.completed) return;
+          setState(() {});
+          _hearTurn();
         });
   }
 
@@ -84,12 +87,51 @@ class _TableViewState extends State<TableView> with TickerProviderStateMixin {
   void didChangeDependencies() {
     super.didChangeDependencies();
     _noticeRound();
+    _hear();
   }
 
   @override
   void didUpdateWidget(TableView old) {
     super.didUpdateWidget(old);
     _noticeRound();
+    _hear();
+  }
+
+  late final _sounds = SoundScope.of(context);
+
+  /// The table when it was last listened to.
+  GameView? _heard;
+
+  /// The game was already waiting for this player.
+  bool _awaited = false;
+
+  /// Plays what happened since the last time, at most one sound for it.
+  void _hear() {
+    final before = _heard, now = view;
+    _heard = now;
+    if (before != null && now.step > before.step) {
+      if (now.phase == Phase.gameDone) {
+        _sounds?.play(now.winners.contains(now.seat) ? Sound.win : Sound.lose);
+      } else if (now.phase == Phase.roundDone) {
+        _sounds?.play(Sound.round);
+      } else if (now.trick.isNotEmpty) {
+        _sounds?.play(Sound.card);
+      }
+    } else if (before?.phase == Phase.trickDone && now.phase == Phase.playing) {
+      _sounds?.play(Sound.take);
+    }
+    _hearTurn();
+  }
+
+  /// Not for a card or a mode that is chosen by itself.
+  void _hearTurn() {
+    final awaited =
+        !_dealing &&
+        !_revealing &&
+        (view.playable.length > 1 ||
+            view.myChoice && view.modesLeft(view.seat).length > 1);
+    if (awaited && !_awaited) _sounds?.play(Sound.turn);
+    _awaited = awaited;
   }
 
   /// Deals once at the beginning of each round, and shows its mode once.
@@ -107,6 +149,7 @@ class _TableViewState extends State<TableView> with TickerProviderStateMixin {
       _deal.stop();
       _arrived = Deal.cards;
       _reveal.forward(from: 0);
+      _sounds?.play(Sound.reveal);
     }
     if (view.phase == Phase.choosing && !_wasChoosing) _circle = GlobalKey();
     _wasChoosing = view.phase == Phase.choosing;
@@ -119,6 +162,7 @@ class _TableViewState extends State<TableView> with TickerProviderStateMixin {
       }
     } else if (_dealtRound != round) {
       _dealtRound = round;
+      _sounds?.play(Sound.deal);
       if (MediaQuery.disableAnimationsOf(context)) return;
       _arrived = 0;
       _deal.forward(from: 0);
@@ -127,7 +171,9 @@ class _TableViewState extends State<TableView> with TickerProviderStateMixin {
 
   void _countDealt() {
     final arrived = Deal.arrived(_deal.value);
-    if (arrived != _arrived) setState(() => _arrived = arrived);
+    if (arrived == _arrived) return;
+    setState(() => _arrived = arrived);
+    _hearTurn();
   }
 
   @override
@@ -140,6 +186,7 @@ class _TableViewState extends State<TableView> with TickerProviderStateMixin {
 
   void _showHint(String text) {
     HapticFeedback.heavyImpact();
+    _sounds?.play(Sound.refuse);
     _hintTimer?.cancel();
     setState(() {
       _hintText = text;
@@ -333,7 +380,10 @@ class _TableViewState extends State<TableView> with TickerProviderStateMixin {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             if (session.transport != null) ChatToast(session),
-                            if (view.myTurn && !_dealing && !_revealing)
+                            // A single card is played by itself.
+                            if (view.playable.length > 1 &&
+                                !_dealing &&
+                                !_revealing)
                               Padding(
                                 padding: const EdgeInsets.all(AppTokens.sm),
                                 // Stands out when nothing can be avoided.

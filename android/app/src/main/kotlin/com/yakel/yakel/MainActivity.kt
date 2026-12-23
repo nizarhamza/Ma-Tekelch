@@ -1,8 +1,13 @@
 package com.yakel.yakel
 
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageInstaller
+import android.media.AudioAttributes
+import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.os.Build
 import android.os.Bundle
@@ -15,15 +20,46 @@ import kotlin.concurrent.thread
 
 class MainActivity : FlutterActivity() {
     private var updates: MethodChannel? = null
+    private var sound: MethodChannel? = null
+    private val audio by lazy { getSystemService(AudioManager::class.java) }
+
+    /** On silent or vibrate. */
+    private val quiet get() = audio.ringerMode != AudioManager.RINGER_MODE_NORMAL
+
+    /** Music or a video of another app. The sounds of this app count as a game. */
+    private fun othersPlaying() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+        audio.activePlaybackConfigurations.any {
+            it.audioAttributes.usage == AudioAttributes.USAGE_MEDIA
+        }
+
+    private val ringer = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            sound?.invokeMethod("quiet", quiet)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // A host whose screen sleeps would freeze the game for everyone.
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        registerReceiver(ringer, IntentFilter(AudioManager.RINGER_MODE_CHANGED_ACTION))
+    }
+
+    override fun onDestroy() {
+        unregisterReceiver(ringer)
+        super.onDestroy()
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        sound = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "matekelch/sound")
+        sound?.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "quiet" -> result.success(quiet)
+                "othersPlaying" -> result.success(othersPlaying())
+                else -> result.notImplemented()
+            }
+        }
         updates = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "matekelch/update")
         updates?.setMethodCallHandler { call, result ->
             when (call.method) {

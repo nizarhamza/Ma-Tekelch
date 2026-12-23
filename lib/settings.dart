@@ -20,6 +20,8 @@ class Settings extends ChangeNotifier {
           ThemeMode.values.asNameMap()[_prefs.getString('theme')] ??
           ThemeMode.system,
       pureBlack = _prefs.getBool('pureBlack') ?? false,
+      sounds = _prefs.getBool('sounds') ?? true,
+      music = _prefs.getBool('music') ?? true,
       name = _prefs.getString('name') ?? '',
       lastCode = _prefs.getString('lastCode') ?? '',
       owner = _prefs.getString('owner'),
@@ -63,6 +65,9 @@ class Settings extends ChangeNotifier {
 
   /// Whether the dark theme is black instead of midnight blue.
   bool pureBlack;
+
+  /// Whether the cards and signals of the game are heard, and its music.
+  bool sounds, music;
   String name;
   String lastCode;
 
@@ -147,6 +152,18 @@ class Settings extends ChangeNotifier {
   void setPureBlack(bool value) {
     pureBlack = value;
     _prefs.setBool('pureBlack', value);
+    notifyListeners();
+  }
+
+  void setSounds(bool value) {
+    sounds = value;
+    _prefs.setBool('sounds', value);
+    notifyListeners();
+  }
+
+  void setMusic(bool value) {
+    music = value;
+    _prefs.setBool('music', value);
     notifyListeners();
   }
 

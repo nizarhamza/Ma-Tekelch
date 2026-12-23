@@ -81,6 +81,9 @@ class GameEngine {
       if (!history.any((r) => r.chooser == seat && r.mode == m)) m,
   ];
 
+  /// What the player whose turn it is may play.
+  List<PlayingCard> get playable => legalCards(hands[turn], trick);
+
   void _deal() {
     final deck = PlayingCard.deck()..shuffle(_random);
     hands = [

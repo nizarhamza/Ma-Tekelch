@@ -524,6 +524,14 @@ class HostSession extends GameSession {
           first ? pace.reveal + pace.play : pace.play,
           () => _botTurn(engine, engine.turn),
         );
+      // Only one card may be played. It waits as long as a card of a bot, so
+      // that everybody sees the one before it.
+      case Phase.playing when engine.playable.length == 1:
+        after(
+          pace.play,
+          () =>
+              _act(() => engine.playCard(engine.turn, engine.playable.single)),
+        );
       case Phase.trickDone:
         after(pace.showTrick, () => _act(engine.collectTrick));
       default:

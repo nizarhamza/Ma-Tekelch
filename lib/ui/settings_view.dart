@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../account.dart';
 import '../settings.dart';
+import '../sound.dart';
 import '../updater.dart';
 import 'account_view.dart';
 import 'panels.dart';
@@ -126,6 +127,29 @@ class _SettingsViewState extends State<SettingsView> {
             onChanged: settings.setPureBlack,
           ),
         ],
+        SectionLabel(s.soundTitle),
+        for (final (title, hint, value, change) in [
+          (
+            s.soundEffects,
+            s.soundEffectsHint,
+            settings.sounds,
+            settings.setSounds,
+          ),
+          if (SoundScope.of(context)?.hasMusic ?? false)
+            (s.music, s.musicHint, settings.music, settings.setMusic),
+        ])
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(title),
+            subtitle: Text(
+              hint,
+              style: context.text.bodyMedium!.copyWith(
+                color: context.colors.onSurfaceVariant,
+              ),
+            ),
+            value: value,
+            onChanged: change,
+          ),
         if (widget.updater case final updater? when updater.supported) ...[
           SectionLabel(s.appTitle),
           VersionSection(updater),

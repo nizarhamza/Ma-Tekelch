@@ -125,6 +125,20 @@ class Strings {
   String get yourName => _t('Esmek', 'Ton nom', 'Your name');
   String get languageTitle => _t('Logha', 'Langue', 'Language');
   String get themeTitle => _t('Thème', 'Thème', 'Theme');
+  String get soundTitle => _t('Sout', 'Son', 'Sound');
+  String get soundEffects =>
+      _t('Aswat el lo3ba', 'Effets sonores', 'Sound effects');
+  String get soundEffectsHint => _t(
+    'Yosktou ki el telifoun silencieux',
+    'Coupés quand le téléphone est en silencieux',
+    'Off while the phone is on silent',
+  );
+  String get music => _t('Mousi9a', 'Musique', 'Music');
+  String get musicHint => _t(
+    'To9ef ki 7ad ya7ki fel micro',
+    'S\'arrête quand quelqu\'un ouvre son micro',
+    'Stops while somebody\'s mic is open',
+  );
   String get pureBlack => _t('Ak7el khales', 'Noir pur', 'Pure black');
   String get pureBlackHint =>
       _t('Lel thème el ghame9', 'Pour le thème sombre', 'For the dark theme');

@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'account.dart';
 import 'session/transport.dart';
 import 'settings.dart';
+import 'sound.dart';
 import 'ui/home_screen.dart';
 import 'ui/strings.dart';
 import 'ui/theme.dart';
@@ -33,6 +34,7 @@ Future<void> main() async {
       settings,
       account: account,
       updater: Updater(),
+      sounds: Sounds(settings, DeviceSpeaker()),
       links: kIsWeb ? null : AppLinks().uriLinkStream,
     ),
   );
@@ -45,11 +47,13 @@ class YakelApp extends StatelessWidget {
     super.key,
     this.account,
     this.updater,
+    this.sounds,
     this.links,
   });
   final Settings settings;
   final Account? account;
   final Updater? updater;
+  final Sounds? sounds;
 
   /// Links that open the app, such as invitations.
   final Stream<Uri>? links;
@@ -59,31 +63,34 @@ class YakelApp extends StatelessWidget {
     listenable: settings,
     builder: (context, _) => StringsScope(
       strings: Strings(settings.language),
-      child: MaterialApp(
-        title: 'Ma Tekelch',
-        debugShowCheckedModeBanner: false,
-        theme: buildTheme(Brightness.light),
-        darkTheme: buildTheme(Brightness.dark, settings.pureBlack),
-        themeMode: settings.themeMode,
-        themeAnimationDuration: Duration.zero,
-        // Phones first. On a wide window the game keeps a phone's width.
-        builder: (context, child) => AnnotatedRegion(
-          value: systemBars(context.colors),
-          child: ColoredBox(
-            color: context.colors.surface,
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 520),
-                child: child,
+      child: SoundScope(
+        sounds: sounds,
+        child: MaterialApp(
+          title: 'Ma Tekelch',
+          debugShowCheckedModeBanner: false,
+          theme: buildTheme(Brightness.light),
+          darkTheme: buildTheme(Brightness.dark, settings.pureBlack),
+          themeMode: settings.themeMode,
+          themeAnimationDuration: Duration.zero,
+          // Phones first. On a wide window the game keeps a phone's width.
+          builder: (context, child) => AnnotatedRegion(
+            value: systemBars(context.colors),
+            child: ColoredBox(
+              color: context.colors.surface,
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 520),
+                  child: child,
+                ),
               ),
             ),
           ),
-        ),
-        home: HomeScreen(
-          settings,
-          account: account,
-          updater: updater,
-          links: links,
+          home: HomeScreen(
+            settings,
+            account: account,
+            updater: updater,
+            links: links,
+          ),
         ),
       ),
     ),

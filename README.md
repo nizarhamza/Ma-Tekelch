@@ -91,6 +91,18 @@ to work:
       flutter build apk --release --dart-define-from-file=supabase.json
       flutter build apk --release --target-platform android-arm64 --split-per-abi --dart-define-from-file=supabase.json
 
+## Sounds
+
+`tool/make_sounds.py` cuts everything in `assets/sounds` out of three recordings.
+They are all in the public domain (CC0), so nobody has to be named, but thanks to:
+[Kenney](https://kenney.nl/assets/casino-audio) for the cards,
+[barisbozkurt](https://freesound.org/people/barisbozkurt/sounds/211133/) for the
+kanun and [moxobna](https://freesound.org/people/moxobna/sounds/32260/) for the
+applause.
+
+They have a switch in the settings, and are silent while the phone is on silent or
+vibrate. The app is ready for music as well, but has no track yet.
+
 ## Tests
 
     flutter test
@@ -105,7 +117,8 @@ This one plays a short game through your real Supabase project:
   it. If that phone closes the app, the game waits until it resumes.
 - Before the start, the host drags the players into the order of play. After the
   last round, "Play again" brings everybody back to the same room.
-- Moves are checked by that phone, so nobody can play an illegal card.
+- Moves are checked by that phone, so nobody can play an illegal card. It also
+  plays for a player who has only one card to choose from.
 - On a slow connection a guest's move shows at once and is sent again until the
   host confirms it. If the host loses its own connection, guests keep their seats
   for a minute before bots play for them.
@@ -116,6 +129,7 @@ This one plays a short game through your real Supabase project:
 ## Where things are
 
 - `lib/game`: rules, scoring and bots
+- `lib/sound.dart`: what is heard, and when it must be silent
 - `lib/session`: offline and online games, bots filling in, reconnection
 - `lib/session/voice.dart`: who talks and who listens. `voice_webrtc.dart` carries
   the sound.
