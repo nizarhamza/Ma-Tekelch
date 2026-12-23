@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../game/cards.dart';
 import '../settings.dart';
 import 'card_widgets.dart';
+import 'mode_icon.dart';
 import 'panels.dart';
 import 'score_chart.dart';
 import 'strings.dart';

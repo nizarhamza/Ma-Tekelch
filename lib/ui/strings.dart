@@ -397,9 +397,32 @@ class Strings {
   String get away => _t('Ghayeb', 'Absent', 'Away');
   String get chooseMode =>
       _t('Ekhtar el mode', 'Choisis le mode', 'Choose the mode');
+  String get lastMode =>
+      _t('Ba9alek mode wa7ed', 'Ton dernier mode', 'Your last mode');
   String isChoosing(String name) =>
       _t('$name ykhtar...', '$name choisit...', '$name is choosing...');
+  String chose(String name, GameMode m) => _t(
+    '$name khtar: ${mode(m)}',
+    '$name a choisi : ${mode(m)}',
+    '$name chose: ${mode(m)}',
+  );
+  String youChose(GameMode m) => _t(
+    'Khtart: ${mode(m)}',
+    'Tu as choisi : ${mode(m)}',
+    'You chose: ${mode(m)}',
+  );
   String get yourTurn => _t('Dawrek', 'À toi', 'Your turn');
+  String get takeAll => _t('Koul el kol', 'Tout manger', 'Take all');
+  String get takeAllTitle =>
+      _t('Takel el kol?', 'Tout manger ?', 'Take everything?');
+  String takeAllBody(int n) => _t(
+    'Mazel tnajem ma takelch el kol. Ken tkammel, el cartes el kol lik: '
+        '+${points(n)}.',
+    'Tu peux encore éviter des cartes. Si tu continues, toutes les cartes '
+        'restantes sont pour toi : +${points(n)}.',
+    'You may still avoid some cards. If you go on, you take every card that '
+        'is left: +${points(n)}.',
+  );
   String turnOf(String name) =>
       _t('Dawr $name', 'Au tour de $name', '$name\'s turn');
   String eats(String name) => _t('$name kla', '$name mange', '$name eats');

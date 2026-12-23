@@ -109,7 +109,7 @@ class _HeroArtState extends State<HeroArt> with TickerProviderStateMixin {
               child: RepaintBoundary(
                 child: AnimatedBuilder(
                   animation: Listenable.merge([_arrival, _sway]),
-                  child: _KingCard(width: cardWidth),
+                  child: KingCard(width: cardWidth),
                   builder: (context, child) {
                     final rise = Curves.easeOutCubic.transform(
                       ((_arrival.value - 0.15) / 0.6).clamp(0, 1),
@@ -400,8 +400,10 @@ class _ScenePainter extends CustomPainter {
       old.tokens != tokens;
 }
 
-class _KingCard extends StatelessWidget {
-  const _KingCard({required this.width});
+/// The king of hearts in gold leaf. When he is small, only what can still be
+/// read is drawn, and larger.
+class KingCard extends StatelessWidget {
+  const KingCard({super.key, required this.width});
   final double width;
 
   @override
@@ -410,6 +412,7 @@ class _KingCard extends StatelessWidget {
     // Black at night, white by day, where the gold must be deeper to show.
     final light = context.colors.brightness == Brightness.light;
     final gold = context.colors.primary;
+    final small = width < 40;
     final corner = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -418,11 +421,11 @@ class _KingCard extends StatelessWidget {
           textScaler: TextScaler.noScaling,
           style: context.text.titleLarge!.copyWith(
             color: gold,
-            fontSize: width * 0.2,
+            fontSize: width * (small ? 0.4 : 0.2),
             height: 1,
           ),
         ),
-        SuitIcon(Suit.hearts, size: width * 0.11, color: gold),
+        SuitIcon(Suit.hearts, size: width * (small ? 0.2 : 0.11), color: gold),
       ],
     );
     return Container(
@@ -472,15 +475,17 @@ class _KingCard extends StatelessWidget {
                   gold: light ? tokens.dust : gold,
                   deep: light ? gold : tokens.goldDeep,
                   ground: tokens.lacquerEdge,
+                  small: small,
                 ),
               ),
             ),
             Positioned(left: width * 0.05, top: width * 0.05, child: corner),
-            Positioned(
-              right: width * 0.05,
-              bottom: width * 0.05,
-              child: Transform.rotate(angle: pi, child: corner),
-            ),
+            if (!small)
+              Positioned(
+                right: width * 0.05,
+                bottom: width * 0.05,
+                child: Transform.rotate(angle: pi, child: corner),
+              ),
           ],
         ),
       ),
@@ -488,32 +493,41 @@ class _KingCard extends StatelessWidget {
   }
 }
 
-/// A crowned heart on the eight-pointed star of Tunisian tiles.
+/// A crowned heart in a double ring.
 class _EmblemPainter extends CustomPainter {
   const _EmblemPainter({
     required this.light,
     required this.gold,
     required this.deep,
     required this.ground,
+    required this.small,
   });
   final Color light, gold, deep, ground;
 
+  /// Leaves out the ring and the rays, and makes the heart larger.
+  final bool small;
+
   @override
   void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final middle = size.center(Offset.zero);
+    final w = size.width * (small ? 1.75 : 1);
+    final middle = small
+        ? Offset(size.width * 0.58, size.height * 0.68)
+        : size.center(Offset.zero);
     final line = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = max(0.7, w * 0.008);
 
-    for (final (r, alpha) in [(0.4, 0.75), (0.355, 0.3)]) {
-      canvas.drawPath(
-        starPath(middle, w * r),
+    for (final (r, alpha) in [
+      if (!small) ...[(0.385, 0.75), (0.35, 0.3)],
+    ]) {
+      canvas.drawCircle(
+        middle,
+        w * r,
         line..color = gold.withValues(alpha: alpha),
       );
     }
-    // Rays between the star and the heart.
-    for (var i = 0; i < 48; i++) {
+    // Rays between the ring and the heart.
+    for (var i = 0; i < 48 && !small; i++) {
       final a = i * pi / 24;
       final way = Offset(cos(a), sin(a));
       canvas.drawLine(
@@ -569,5 +583,6 @@ class _EmblemPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_EmblemPainter old) => old.gold != gold;
+  bool shouldRepaint(_EmblemPainter old) =>
+      old.gold != gold || old.small != small;
 }

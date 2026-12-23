@@ -129,6 +129,10 @@ abstract class GameSession extends ChangeNotifier {
 
   void chooseMode(GameMode mode);
   void playCard(PlayingCard card);
+
+  /// Ends the round: this player, whose turn it is, eats every card that is
+  /// left. They lose nothing by it when [GameView.takesAll].
+  void takeAll();
   void nextRound();
 
   /// After the last round: everybody returns to the room, or a new game starts
@@ -152,18 +156,21 @@ int botMove(GameView view) => view.phase == Phase.choosing
 class Pace {
   const Pace({
     this.choose = const Duration(milliseconds: 3200),
+    this.reveal = const Duration(milliseconds: 3000),
     this.play = const Duration(milliseconds: 750),
     this.showTrick = const Duration(milliseconds: 1300),
   });
 
   static const instant = Pace(
     choose: Duration.zero,
+    reveal: Duration.zero,
     play: Duration.zero,
     showTrick: Duration.zero,
   );
 
-  /// [choose] includes the time the cards take to be dealt.
-  final Duration choose, play, showTrick;
+  /// [choose] includes the time the cards take to be dealt. [reveal] is how
+  /// long the first card of a round waits while everybody sees the mode.
+  final Duration choose, reveal, play, showTrick;
 }
 
 /// Bots take three of these for each game. Short, to fit above the cards.
@@ -450,6 +457,9 @@ class HostSession extends GameSession {
   void playCard(PlayingCard card) => _act(() => _engine!.playCard(seat, card));
 
   @override
+  void takeAll() => _act(() => _engine!.takeAll(seat));
+
+  @override
   void nextRound() => _act(() => _engine!.nextRound());
 
   void _act(void Function() move) {
@@ -495,10 +505,25 @@ class HostSession extends GameSession {
     }
 
     switch (engine.phase) {
+      // Nothing to choose any more, for people neither.
+      case Phase.choosing when engine.modesLeft(engine.chooser).length == 1:
+        after(
+          pace.choose,
+          () => _act(
+            () => engine.chooseMode(
+              engine.chooser,
+              engine.modesLeft(engine.chooser).single,
+            ),
+          ),
+        );
       case Phase.choosing when seats[engine.chooser].automatic:
         after(pace.choose, () => _botTurn(engine, engine.chooser));
       case Phase.playing when seats[engine.turn].automatic:
-        after(pace.play, () => _botTurn(engine, engine.turn));
+        final first = engine.trick.isEmpty && engine.pastTricks.isEmpty;
+        after(
+          first ? pace.reveal + pace.play : pace.play,
+          () => _botTurn(engine, engine.turn),
+        );
       case Phase.trickDone:
         after(pace.showTrick, () => _act(engine.collectTrick));
       default:
@@ -676,7 +701,11 @@ class HostSession extends GameSession {
         _act(() => _engine!.chooseMode(index, GameMode.values[value]));
       case 'card'
           when _engine != null && value is int && value >= 0 && value < 32:
-        _act(() => _engine!.playCard(index, PlayingCard.fromId(value)));
+        _act(
+          () => m['all'] == true
+              ? _engine!.takeAll(index)
+              : _engine!.playCard(index, PlayingCard.fromId(value)),
+        );
     }
   }
 
@@ -790,7 +819,7 @@ class GuestSession extends GameSession {
   GameView? _confirmed;
 
   /// Own moves that the host has not confirmed yet. They are already shown.
-  final _moves = <({int at, String type, int value})>[];
+  final _moves = <({int at, String type, int value, bool all})>[];
   bool _ended = false;
   bool _waiting = false;
 
@@ -988,7 +1017,7 @@ class GuestSession extends GameSession {
   /// it has dealt with or that no longer apply.
   void _showMoves() {
     var shown = _confirmed!;
-    final kept = <({int at, String type, int value})>[];
+    final kept = <({int at, String type, int value, bool all})>[];
     for (final move in _moves) {
       if (move.at != shown.step) continue;
       if (move.type == 'mode') {
@@ -1020,16 +1049,17 @@ class GuestSession extends GameSession {
         't': move.type,
         'id': id,
         'value': move.value,
+        if (move.all) 'all': true,
         'at': move.at,
         'rev': _revision,
       });
     }
   }
 
-  void _move(String type, int value) {
+  void _move(String type, int value, {bool all = false}) {
     final before = view;
     if (_ended || before == null) return;
-    _moves.add((at: before.step, type: type, value: value));
+    _moves.add((at: before.step, type: type, value: value, all: all));
     _showMoves();
     if (identical(view, before) || view!.step == before.step) return;
     _sendMoves();
@@ -1042,6 +1072,15 @@ class GuestSession extends GameSession {
 
   @override
   void playCard(PlayingCard card) => _move('card', card.id);
+
+  /// Goes out as a card with a note, so that a host with an older version of
+  /// the app still plays the card.
+  @override
+  void takeAll() {
+    final view = this.view;
+    if (view == null || !view.myTurn) return;
+    _move('card', view.playable.first.id, all: true);
+  }
 
   /// Only the host moves on to the next round.
   @override

@@ -101,6 +101,7 @@ void main() {
       think: quickMove,
       pace: const Pace(
         choose: Duration(milliseconds: 2200),
+        reveal: Duration.zero,
         play: Duration.zero,
         showTrick: Duration.zero,
       ),

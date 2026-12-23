@@ -9,6 +9,8 @@ import '../game/engine.dart';
 import '../session/session.dart';
 import '../session/voice.dart';
 import 'card_widgets.dart';
+import 'mode_circle.dart';
+import 'mode_icon.dart';
 import 'room_tools.dart';
 import 'rules_view.dart';
 import 'score_sheet.dart';
@@ -26,19 +28,31 @@ class TableView extends StatefulWidget {
   State<TableView> createState() => _TableViewState();
 }
 
-class _TableViewState extends State<TableView>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _deal;
+class _TableViewState extends State<TableView> with TickerProviderStateMixin {
+  late final AnimationController _deal, _reveal;
 
   /// Cards that reached their player. All of them, except during a deal.
   int _arrived = Deal.cards;
 
-  /// The round whose cards were dealt last, counted from 0.
+  /// The round whose cards were dealt last, counted from 1.
   int? _dealtRound;
   final _table = GlobalKey(), _middle = GlobalKey(), _handKey = GlobalKey();
+  final _modeKey = GlobalKey();
   final _fans = [for (var i = 0; i < 4; i++) GlobalKey()];
 
+  /// Whether the mode of round [_dealtRound] was still open when last seen.
+  bool _wasChoosing = false;
+
+  /// The circle of modes, another one for each choice.
+  var _circle = GlobalKey<ModeCircleState>();
+
+  /// Where the mode of this player was in the circle, on the whole table.
+  Rect? _picked;
+
   bool get _dealing => _arrived < Deal.cards;
+
+  /// The chosen mode is being shown, and the round starts after that.
+  bool get _revealing => _reveal.isAnimating;
 
   String? _hintText;
   bool _hintOnMyTurn = false;
@@ -55,6 +69,15 @@ class _TableViewState extends State<TableView>
     super.initState();
     _deal = AnimationController(vsync: this, duration: Deal.total)
       ..addListener(_countDealt);
+    _reveal =
+        AnimationController(
+          vsync: this,
+          duration: ModeReveal.total,
+          // With reduced motion the mode stands still, but just as long.
+          animationBehavior: AnimationBehavior.preserve,
+        )..addStatusListener((status) {
+          if (status == AnimationStatus.completed) setState(() {});
+        });
   }
 
   @override
@@ -69,9 +92,24 @@ class _TableViewState extends State<TableView>
     _noticeRound();
   }
 
-  /// Deals once at the beginning of each round.
+  /// Deals once at the beginning of each round, and shows its mode once.
   void _noticeRound() {
-    final round = view.history.length;
+    // A finished round keeps its number until the next one is dealt.
+    final round = view.roundNumber;
+    final untouched =
+        view.phase == Phase.playing &&
+        view.trick.isEmpty &&
+        view.pastTricks.isEmpty;
+    if (!untouched) {
+      _reveal.stop();
+    } else if (_wasChoosing && _dealtRound == round) {
+      _picked = view.chooser == view.seat ? _takeMode(view.mode!) : null;
+      _deal.stop();
+      _arrived = Deal.cards;
+      _reveal.forward(from: 0);
+    }
+    if (view.phase == Phase.choosing && !_wasChoosing) _circle = GlobalKey();
+    _wasChoosing = view.phase == Phase.choosing;
     if (view.phase != Phase.choosing) {
       _dealtRound = round;
       // The game does not wait for a phone that is behind.
@@ -95,6 +133,7 @@ class _TableViewState extends State<TableView>
   @override
   void dispose() {
     _deal.dispose();
+    _reveal.dispose();
     _hintTimer?.cancel();
     super.dispose();
   }
@@ -112,6 +151,7 @@ class _TableViewState extends State<TableView>
   }
 
   void _tap(PlayingCard card) {
+    if (_revealing) return;
     final s = Strings.of(context);
     if (!view.myTurn) {
       if (view.phase == Phase.playing) _showHint(s.notYourTurn);
@@ -127,6 +167,37 @@ class _TableViewState extends State<TableView>
     session.playCard(card);
   }
 
+  /// Asks first when this player could still avoid something.
+  Future<void> _takeAll() async {
+    final asked = view;
+    if (!asked.takesAll) {
+      final s = Strings.of(context);
+      final sure = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(s.takeAllTitle),
+          content: Text(s.takeAllBody(asked.pointsLeft)),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(s.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(s.takeAll),
+            ),
+          ],
+        ),
+      );
+      // A bot may have played for this player in the meantime.
+      if (sure != true || !mounted || session.view?.step != asked.step) return;
+    }
+    HapticFeedback.mediumImpact();
+    _hintTimer?.cancel();
+    _hintText = null;
+    session.takeAll();
+  }
+
   String _status(Strings s) {
     if (session.reconnecting) return s.reconnecting;
     if (session.waitingForHost) return s.waitingHost;
@@ -134,6 +205,11 @@ class _TableViewState extends State<TableView>
     if (_hint != null) return _hint!;
     final me = view.seat;
     String name(int seat) => session.seats[seat].name;
+    if (_revealing) {
+      return view.chooser == me
+          ? s.youChose(view.mode!)
+          : s.chose(name(view.chooser), view.mode!);
+    }
     return switch (view.phase) {
       Phase.choosing =>
         view.myChoice ? s.doubled : s.isChoosing(name(view.chooser)),
@@ -155,15 +231,23 @@ class _TableViewState extends State<TableView>
         view.phase == Phase.playing || view.phase == Phase.trickDone;
     // Rounds can follow faster than the middle fades from one to the next.
     final round = view.roundNumber;
+    // The last mode of a player is chosen by itself.
+    final alone = view.modesLeft(view.chooser).length == 1;
     final attention =
         _hint != null ||
+        _revealing ||
         view.myTurn ||
         (view.myChoice && !_dealing) ||
         session.waitingForHost ||
         session.reconnecting;
     final table = Column(
       children: [
-        _Header(session, onLeave: widget.onLeave),
+        _Header(
+          session,
+          onLeave: widget.onLeave,
+          modeKey: _modeKey,
+          revealing: _revealing,
+        ),
         Expanded(
           child: Container(
             margin: const EdgeInsets.symmetric(horizontal: AppTokens.sm),
@@ -211,7 +295,7 @@ class _TableViewState extends State<TableView>
                     fit: StackFit.expand,
                     children: [
                       AnimatedOpacity(
-                        opacity: playing ? 1 : 0,
+                        opacity: playing && !_revealing ? 1 : 0,
                         duration: context.motion(220),
                         child: const _TableLogo(),
                       ),
@@ -221,13 +305,15 @@ class _TableViewState extends State<TableView>
                           _ when _dealing => SizedBox.expand(
                             key: ValueKey(('deal', round)),
                           ),
-                          Phase.choosing when view.myChoice => _ModePicker(
-                            session,
-                            key: ValueKey(('pick', round)),
-                          ),
-                          Phase.choosing => _Waiting(
-                            view,
-                            key: ValueKey(('wait', round)),
+                          Phase.choosing => ModeCircle(
+                            key: _circle,
+                            left: view.modesLeft(view.chooser),
+                            title: view.myChoice
+                                ? (alone ? s.lastMode : s.chooseMode)
+                                : s.isChoosing(
+                                    session.seats[view.chooser].name,
+                                  ),
+                            onPick: view.myChoice && !alone ? _pickMode : null,
                           ),
                           Phase.playing || Phase.trickDone => TrickArea(
                             view,
@@ -240,11 +326,30 @@ class _TableViewState extends State<TableView>
                           ),
                         },
                       ),
-                      if (session.transport != null)
-                        Align(
-                          alignment: Alignment.bottomCenter,
-                          child: ChatToast(session),
+                      // Under the trick: this player's card is not there yet.
+                      Align(
+                        alignment: Alignment.bottomCenter,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (session.transport != null) ChatToast(session),
+                            if (view.myTurn && !_dealing && !_revealing)
+                              Padding(
+                                padding: const EdgeInsets.all(AppTokens.sm),
+                                // Stands out when nothing can be avoided.
+                                child: view.takesAll
+                                    ? FilledButton(
+                                        onPressed: _takeAll,
+                                        child: Text(s.takeAll),
+                                      )
+                                    : OutlinedButton(
+                                        onPressed: _takeAll,
+                                        child: Text(s.takeAll),
+                                      ),
+                              ),
+                          ],
                         ),
+                      ),
                     ],
                   ),
                 ),
@@ -290,6 +395,7 @@ class _TableViewState extends State<TableView>
           key: _handKey,
           dealt: Deal.arrivedAt(me, _arrived, me),
           dealing: _dealing,
+          waiting: _revealing,
           onTap: _tap,
         ),
         const SizedBox(height: AppTokens.md),
@@ -314,8 +420,41 @@ class _TableViewState extends State<TableView>
               ),
             ),
           ),
+        if (_revealing)
+          IgnorePointer(
+            // The status line says the same to screen readers.
+            child: ExcludeSemantics(
+              child: AnimatedBuilder(
+                animation: _reveal,
+                builder: (context, _) => ModeReveal(
+                  view.mode!,
+                  time: _reveal.value,
+                  middle: _place(_middle),
+                  from: _place(
+                    me == view.chooser ? _handKey : _fans[view.chooser],
+                  )?.center,
+                  to: _place(_modeKey)?.center,
+                  picked: _picked,
+                ),
+              ),
+            ),
+          ),
       ],
     );
+  }
+
+  void _pickMode(GameMode mode) {
+    HapticFeedback.selectionClick();
+    session.chooseMode(mode);
+  }
+
+  /// Takes [mode] out of the circle and tells where it was.
+  Rect? _takeMode(GameMode mode) {
+    final all = _table.currentContext?.findRenderObject() as RenderBox?;
+    if (all == null || !all.hasSize) return null;
+    return _circle.currentState
+        ?.take(mode)
+        ?.shift(-all.localToGlobal(Offset.zero));
   }
 
   /// Where a part of the table is, or null before it was drawn once.
@@ -429,6 +568,190 @@ class _FlyingCards extends StatelessWidget {
   }
 }
 
+/// The mode of the round, before its first card. A card comes from the player
+/// who chose and turns over in the middle. The mode makes its own move there,
+/// and then goes to its place at the top of the screen. For the player who
+/// chose it, the icon itself comes from the circle, already open.
+class ModeReveal extends StatelessWidget {
+  const ModeReveal(
+    this.mode, {
+    super.key,
+    required this.time,
+    required this.middle,
+    required this.from,
+    required this.to,
+    this.picked,
+  });
+
+  static const total = Duration(milliseconds: 2800);
+
+  /// Size of the mode in the header, where it ends.
+  static const smallIcon = 36.0;
+
+  final GameMode mode;
+
+  /// From 0 to 1.
+  final double time;
+
+  /// The middle of the table, null before it was drawn once.
+  final Rect? middle;
+  final Offset? from, to;
+
+  /// Where the icon was in the circle of the player who chose it.
+  final Rect? picked;
+
+  /// How far the part between [begin] and [end] is.
+  double _part(double begin, double end, [Curve curve = Curves.linear]) =>
+      curve.transform(((time - begin) / (end - begin)).clamp(0, 1));
+
+  @override
+  Widget build(BuildContext context) {
+    final middle = this.middle;
+    if (middle == null) return const SizedBox.shrink();
+    final s = Strings.of(context);
+    final gold = context.colors.primary;
+    final still = MediaQuery.disableAnimationsOf(context);
+
+    final arrive = still ? 1.0 : _part(0, 0.19, Curves.easeOutCubic);
+    final picked = this.picked;
+    final turn = still || picked != null
+        ? 1.0
+        : _part(0.05, 0.24, Curves.easeInOutCubic);
+    final burst = still ? 0.0 : _part(0.16, 0.42, Curves.easeOutCubic);
+    final move = still ? 1.0 : _part(0.2, 0.84);
+    final leave = still ? 0.0 : _part(0.86, 1, Curves.easeInOutCubic);
+    final shown = still
+        ? _part(0, 0.08) * (1 - _part(0.92, 1))
+        : _part(0.18, 0.28, Curves.easeOut) * (1 - _part(0.83, 0.89));
+
+    final size = min(120.0, min(middle.width * 0.4, middle.height * 0.42));
+    final center = middle.center - Offset(0, middle.height * 0.14);
+    final glow = size * 2;
+    final textTop = center.dy + size / 2 + AppTokens.lg;
+
+    var at = Offset.lerp(picked?.center ?? from ?? center, center, arrive)!;
+    at = Offset.lerp(at, to ?? center, leave)!;
+    // As small as the cards of an opponent at first, a little too large as it
+    // turns, and as small as in the header at last.
+    final start = picked == null ? 0.25 : picked.width / size;
+    var scale = start + (1 - start) * arrive + 0.12 * sin(burst * pi);
+    scale += (smallIcon / size - scale) * leave;
+    final angle = (1 - turn) * pi;
+    final Widget face = angle > pi / 2
+        ? CardBack(width: size / cardRatio)
+        : ModeIcon(mode, size: size, at: move);
+
+    return Stack(
+      children: [
+        Positioned(
+          left: center.dx - glow / 2,
+          top: center.dy - glow / 2,
+          child: CustomPaint(
+            size: Size.square(glow),
+            painter: _GlowPainter(gold, strength: shown, burst: burst),
+          ),
+        ),
+        Positioned(
+          left: middle.left + AppTokens.sm,
+          top: textTop,
+          width: middle.width - 2 * AppTokens.sm,
+          height: max(0, middle.bottom - textTop),
+          child: Opacity(
+            opacity: shown,
+            child: Transform.translate(
+              offset: Offset(0, still ? 0 : (1 - shown) * AppTokens.md),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.topCenter,
+                child: SizedBox(
+                  width: middle.width - 2 * AppTokens.sm,
+                  child: Column(
+                    children: [
+                      Text(
+                        s.mode(mode),
+                        textAlign: TextAlign.center,
+                        style: context.text.headlineMedium!.copyWith(
+                          color: gold,
+                        ),
+                      ),
+                      const SizedBox(height: AppTokens.xs),
+                      Text(
+                        s.modeHint(mode),
+                        textAlign: TextAlign.center,
+                        style: context.text.bodyMedium!.copyWith(
+                          color: context.colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        Positioned(
+          left: at.dx - size / 2,
+          top: at.dy - size / 2,
+          child: Opacity(
+            opacity: still ? shown : 1,
+            child: Transform(
+              alignment: Alignment.center,
+              transform: Matrix4.identity()
+                ..setEntry(3, 2, 0.001)
+                ..rotateY(angle)
+                ..scaleByDouble(scale, scale, 1, 1),
+              child: SizedBox.square(
+                dimension: size,
+                child: Center(child: face),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// A warm light behind the mode, and a ring that spreads as it lands.
+class _GlowPainter extends CustomPainter {
+  const _GlowPainter(this.color, {required this.strength, required this.burst});
+  final Color color;
+  final double strength, burst;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final middle = size.center(Offset.zero);
+    final radius = size.shortestSide / 2;
+    if (strength > 0) {
+      canvas.drawCircle(
+        middle,
+        radius,
+        Paint()
+          ..shader = RadialGradient(
+            colors: [
+              color.withValues(alpha: 0.3 * strength),
+              color.withValues(alpha: 0),
+            ],
+          ).createShader(Rect.fromCircle(center: middle, radius: radius)),
+      );
+    }
+    if (burst > 0 && burst < 1) {
+      canvas.drawCircle(
+        middle,
+        radius * (0.5 + 0.6 * burst),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.5
+          ..color = color.withValues(alpha: 0.7 * (1 - burst)),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_GlowPainter old) =>
+      old.color != color || old.strength != strength || old.burst != burst;
+}
+
 /// The logo of the app in the middle of the table, faint enough to play on.
 class _TableLogo extends StatelessWidget {
   const _TableLogo();
@@ -449,9 +772,18 @@ class _TableLogo extends StatelessWidget {
 }
 
 class _Header extends StatelessWidget {
-  const _Header(this.session, {required this.onLeave});
+  const _Header(
+    this.session, {
+    required this.onLeave,
+    required this.modeKey,
+    required this.revealing,
+  });
   final GameSession session;
   final VoidCallback onLeave;
+  final Key modeKey;
+
+  /// Keeps the place of the mode free until it arrives there.
+  final bool revealing;
 
   @override
   Widget build(BuildContext context) {
@@ -471,7 +803,11 @@ class _Header extends StatelessWidget {
             icon: const Icon(Icons.close_rounded),
           ),
           if (mode != null) ...[
-            ModeIcon(mode, size: 36),
+            Opacity(
+              key: modeKey,
+              opacity: revealing ? 0 : 1,
+              child: ModeIcon(mode, size: ModeReveal.smallIcon),
+            ),
             const SizedBox(width: AppTokens.sm),
           ],
           Expanded(
@@ -479,15 +815,17 @@ class _Header extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  mode == null ? s.round(view.roundNumber) : s.mode(mode),
+                  mode == null || revealing
+                      ? s.round(view.roundNumber)
+                      : s.mode(mode),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: context.text.titleLarge,
                 ),
-                if (mode != null || session.code != null)
+                if (mode != null && !revealing || session.code != null)
                   Text(
                     [
-                      if (mode != null) s.round(view.roundNumber),
+                      if (mode != null && !revealing) s.round(view.roundNumber),
                       if (session.code != null) session.code!,
                     ].join('   '),
                     maxLines: 1,
@@ -685,97 +1023,6 @@ class _MyScore extends StatelessWidget {
   Widget build(BuildContext context) => _Points(view, view.seat);
 }
 
-class _Waiting extends StatelessWidget {
-  const _Waiting(this.view, {super.key});
-  final GameView view;
-
-  @override
-  Widget build(BuildContext context) => Center(
-    child: Wrap(
-      spacing: AppTokens.sm,
-      children: [
-        for (final m in view.modesLeft(view.chooser)) ModeIcon(m, size: 44),
-      ],
-    ),
-  );
-}
-
-class _ModePicker extends StatelessWidget {
-  const _ModePicker(this.session, {super.key});
-  final GameSession session;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = Strings.of(context);
-    final view = session.view!;
-    final left = view.modesLeft(view.seat);
-    final colors = context.colors;
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(vertical: AppTokens.sm),
-        child: Column(
-          children: [
-            Text(s.chooseMode, style: context.text.headlineSmall),
-            const SizedBox(height: AppTokens.sm),
-            for (final m in GameMode.values)
-              Padding(
-                padding: const EdgeInsets.only(bottom: AppTokens.xs),
-                child: Opacity(
-                  opacity: left.contains(m) ? 1 : 0.45,
-                  child: Material(
-                    color: context.tokens.panelBottom,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(AppTokens.radius),
-                      side: BorderSide(color: context.tokens.hairline),
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      onTap: left.contains(m)
-                          ? () {
-                              HapticFeedback.selectionClick();
-                              session.chooseMode(m);
-                            }
-                          : null,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppTokens.sm,
-                          vertical: 6,
-                        ),
-                        child: Row(
-                          children: [
-                            ModeIcon(m, size: 36),
-                            const SizedBox(width: AppTokens.md),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    s.mode(m),
-                                    style: context.text.titleSmall,
-                                  ),
-                                  Text(
-                                    left.contains(m) ? s.modeHint(m) : s.used,
-                                    style: context.text.bodySmall!.copyWith(
-                                      color: colors.onSurfaceVariant,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 /// The four cards on the table. They arrive from their player's side and
 /// leave towards whoever eats them.
 class TrickArea extends StatefulWidget {
@@ -892,6 +1139,7 @@ class _Hand extends StatelessWidget {
     super.key,
     required this.dealt,
     required this.dealing,
+    required this.waiting,
     required this.onTap,
   });
   final GameView view;
@@ -899,12 +1147,15 @@ class _Hand extends StatelessWidget {
   /// Cards that arrived so far, all of them unless [dealing].
   final int dealt;
   final bool dealing;
+
+  /// No card can be played yet, whoever begins.
+  final bool waiting;
   final void Function(PlayingCard) onTap;
 
   @override
   Widget build(BuildContext context) {
     final s = Strings.of(context);
-    final playable = view.playable.toSet();
+    final playable = waiting ? <PlayingCard>{} : view.playable.toSet();
     return LayoutBuilder(
       builder: (context, box) {
         final cards = view.hand;
@@ -943,7 +1194,10 @@ class _Hand extends StatelessWidget {
                         child: CardFace(
                           card,
                           width: width,
-                          dimmed: view.myTurn && !playable.contains(card),
+                          dimmed:
+                              view.myTurn &&
+                              !waiting &&
+                              !playable.contains(card),
                         ),
                       ),
                     ),
