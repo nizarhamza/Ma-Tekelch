@@ -1,7 +1,7 @@
 name: yakel
 description: "Ma Tekelch, a Tunisian card game for 4 players, offline or online."
 publish_to: 'none'
-version: 0.8.0+8
+version: 0.9.0+9
 
 environment:
   sdk: ^3.12.0

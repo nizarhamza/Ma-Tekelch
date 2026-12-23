@@ -18,6 +18,7 @@ import '../settings.dart';
 import '../stats.dart';
 import '../updater.dart';
 import 'account_view.dart';
+import 'bot_levels.dart';
 import 'card_widgets.dart';
 import 'game_screen.dart';
 import 'hero_art.dart';
@@ -160,7 +161,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _playBots(Strings s) async {
     if (!await _mayReplaceSaved(s)) return;
     await _open(
-      HostSession.offline(name: _playerName(s), onSave: settings.saveGame),
+      HostSession.offline(
+        name: _playerName(s),
+        levels: settings.botLevels,
+        onSave: settings.saveGame,
+      ),
     );
   }
 
@@ -205,6 +210,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     await _enter(code, (transport, id) {
       final session = HostSession.online(
         name: _playerName(s, online: true),
+        levels: settings.botLevels,
         code: code,
         id: id,
         transport: transport,
@@ -342,6 +348,8 @@ class _HomeTab extends StatelessWidget {
           onResume: canResume ? onResume : null,
           onProfile: onProfile,
         ),
+        SectionLabel(s.opponents),
+        Opponents(settings.botLevels, onChanged: settings.setBotLevel),
         if (canResume) ...[
           SectionLabel(s.inProgress),
           _SavedGame(saved, onTap: onResume),

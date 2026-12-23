@@ -4,6 +4,11 @@ A Tunisian card game for 4 players: eat as little as possible over 20 rounds.
 Play against 3 bots without internet, or online with a room code. Bots take the
 seats nobody joined, and cover for a player who loses the connection.
 
+Each bot is easy, medium or hell. Choose it on the home screen, or as the host in
+the lobby. No level sees hidden cards: hell works out who holds what from the
+cards played, and prefers to give points to people. A bot that covers for a
+player is always medium.
+
 ## Set up online play
 
 The app uses Supabase Realtime to pass messages between phones. Playing needs no

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../game/bot.dart';
 import '../game/cards.dart';
 
 enum AppLanguage {
@@ -149,6 +150,30 @@ class Strings {
   };
   String get playBots =>
       _t('El3ab m3a 3 bots', 'Jouer contre 3 bots', 'Play against 3 bots');
+  String get opponents =>
+      _t('El bots mta3 el partie', 'Tes adversaires', 'Your opponents');
+  String get botLevel => _t('Niveau el bot', 'Niveau du bot', 'Bot level');
+  String get onTheLeft => _t('3al ysar', 'À gauche', 'Left');
+  String get across => _t('9balek', 'En face', 'Across');
+  String get onTheRight => _t('3al ymin', 'À droite', 'Right');
+  String level(BotLevel level) => switch (level) {
+    BotLevel.easy => _t('Sehel', 'Facile', 'Easy'),
+    BotLevel.medium => _t('Moyen', 'Moyen', 'Medium'),
+    BotLevel.hell => _t('Jhannem', 'Enfer', 'Hell'),
+  };
+  String levelHint(BotLevel level) => switch (level) {
+    BotLevel.easy => _t(
+      'Yaghlet barcha',
+      'Se trompe souvent',
+      'Often makes mistakes',
+    ),
+    BotLevel.medium => _t('Yal3eb mli7', 'Joue bien', 'Plays well'),
+    BotLevel.hell => _t(
+      'Ya9ra el cartes w ylawej 3lik',
+      'Devine les cartes et te vise',
+      'Reads the cards and targets you',
+    ),
+  };
   String get resume =>
       _t('Kammel el partie', 'Reprendre la partie', 'Resume game');
   String resumeRound(int n) =>

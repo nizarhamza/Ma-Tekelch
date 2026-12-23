@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:yakel/device_key.dart';
+import 'package:yakel/game/bot.dart';
 import 'package:yakel/game/engine.dart';
 import 'package:yakel/session/session.dart';
 import 'package:yakel/settings.dart';
@@ -360,6 +361,7 @@ void main() {
       wait(1);
       final a = guest('a', name: 'Sami');
       wait(3);
+      h.setLevel(2, BotLevel.hell);
       h.start();
       play([h, a], 2);
       final kept = jsonDecode(jsonEncode(saved)) as Map<String, dynamic>;
@@ -413,6 +415,8 @@ void main() {
         expect((h.code, h.transport, h.timeLeft), (null, null, null));
         expect(h.seats[1].kind, SeatKind.bot);
         expect(h.seats[1].name, 'Sami');
+        expect(h.seats[1].level, BotLevel.medium);
+        expect(h.seats[2].level, BotLevel.hell);
         expect(jsonEncode((saved!['engine'] as Map)['history']), history);
         expect(HostSession.readSave(jsonEncode(saved)), isNotNull);
         expect(saved!['code'], isNull);

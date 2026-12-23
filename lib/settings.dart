@@ -4,6 +4,7 @@ import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'game/bot.dart';
 import 'session/session.dart';
 import 'stats.dart';
 import 'ui/strings.dart';
@@ -24,6 +25,7 @@ class Settings extends ChangeNotifier {
       sounds = _prefs.getBool('sounds') ?? true,
       music = _prefs.getBool('music') ?? true,
       name = _prefs.getString('name') ?? '',
+      botLevels = _readLevels(_prefs.getStringList('botLevels')),
       lastCode = _prefs.getString('lastCode') ?? '',
       owner = _prefs.getString('owner'),
       erasedAt = _prefs.getInt('erasedAt') ?? 0 {
@@ -71,6 +73,9 @@ class Settings extends ChangeNotifier {
   /// Whether the cards and signals of the game are heard, and its music.
   bool sounds, music;
   String name;
+
+  /// Of the three bots in the next game, in the order of play.
+  List<BotLevel> botLevels;
   String lastCode;
 
   /// The account the statistics on this phone belong to, if any.
@@ -172,6 +177,17 @@ class Settings extends ChangeNotifier {
   void setName(String value) {
     name = value;
     _prefs.setString('name', value);
+    notifyListeners();
+  }
+
+  static List<BotLevel> _readLevels(List<String>? names) => [
+    for (var i = 0; i < 3; i++)
+      BotLevel.values.asNameMap()[names?.elementAtOrNull(i)] ?? BotLevel.medium,
+  ];
+
+  void setBotLevel(int bot, BotLevel level) {
+    botLevels = List.of(botLevels)..[bot] = level;
+    _prefs.setStringList('botLevels', [for (final l in botLevels) l.name]);
     notifyListeners();
   }
 
