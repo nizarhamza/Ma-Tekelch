@@ -110,6 +110,22 @@ class _SettingsViewState extends State<SettingsView> {
           selected: {settings.themeMode},
           onSelectionChanged: (v) => settings.setThemeMode(v.single),
         ),
+        // Always light: there is no dark theme to change.
+        if (settings.themeMode != ThemeMode.light) ...[
+          const SizedBox(height: AppTokens.sm),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(s.pureBlack),
+            subtitle: Text(
+              s.pureBlackHint,
+              style: context.text.bodyMedium!.copyWith(
+                color: context.colors.onSurfaceVariant,
+              ),
+            ),
+            value: settings.pureBlack,
+            onChanged: settings.setPureBlack,
+          ),
+        ],
         if (widget.updater case final updater? when updater.supported) ...[
           SectionLabel(s.appTitle),
           VersionSection(updater),

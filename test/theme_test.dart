@@ -30,9 +30,13 @@ GameRecord sampleGame(DateTime date, int i) => GameRecord(
 void main() {
   setUpAll(loadFonts);
 
-  for (final brightness in Brightness.values) {
-    test('text can be read in ${brightness.name} mode', () {
-      final theme = buildTheme(brightness);
+  for (final (name, brightness, pureBlack) in [
+    ('light', Brightness.light, false),
+    ('dark', Brightness.dark, false),
+    ('pure black', Brightness.dark, true),
+  ]) {
+    test('text can be read in $name mode', () {
+      final theme = buildTheme(brightness, pureBlack);
       final c = theme.colorScheme;
       final t = theme.extension<AppTokens>()!;
       expect(c.brightness, brightness);
@@ -128,9 +132,47 @@ void main() {
     expect(SystemChrome.latestStyle!.statusBarIconBrightness, Brightness.light);
     await shoot(tester, 'theme-dark-settings');
     expect(Settings(prefs).themeMode, ThemeMode.dark);
+
+    Color ground() => Theme.of(
+      tester.element(find.byType(Scaffold).first),
+    ).scaffoldBackgroundColor;
+    const black = Color(0xFF000000);
+    expect(ground(), isNot(black));
+    await tester.ensureVisible(find.text('Pure black'));
+    await tester.tap(find.text('Pure black'));
+    await tester.pumpAndSettle();
+    expect(ground(), black);
+    expect(Settings(prefs).pureBlack, isTrue);
+    await shoot(tester, 'theme-black-settings');
+    await tester.tap(find.text('Home'));
+    await tester.pumpAndSettle();
+    await shoot(tester, 'theme-black-home');
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+
+    // It has no say in the light theme.
+    await tester.ensureVisible(find.text('Light'));
     await tester.tap(find.text('Light'));
     await tester.pumpAndSettle();
     expect(shown(), Brightness.light);
+    expect(ground(), isNot(black));
+    expect(find.text('Pure black'), findsNothing);
+  });
+
+  testWidgets('the table on pure black', (tester) async {
+    phone(tester);
+    final s = myGame();
+    await tester.pumpWidget(table(s, AppLanguage.french, pureBlack: true));
+    await dealt(tester);
+    await shoot(tester, 'theme-black-choose');
+    s.chooseMode(s.view!.modesLeft(0).first);
+    await tester.pump(const Duration(milliseconds: 400));
+    s.playCard(s.view!.playable.first);
+    await tester.pump(const Duration(milliseconds: 1000));
+    await shoot(tester, 'theme-black-trick');
+    await tester.pumpWidget(const SizedBox());
+    s.dispose();
+    await tester.pump(const Duration(seconds: 3));
   });
 
   testWidgets('the table by day', (tester) async {

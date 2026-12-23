@@ -63,7 +63,7 @@ class YakelApp extends StatelessWidget {
         title: 'Ma Tekelch',
         debugShowCheckedModeBanner: false,
         theme: buildTheme(Brightness.light),
-        darkTheme: buildTheme(),
+        darkTheme: buildTheme(Brightness.dark, settings.pureBlack),
         themeMode: settings.themeMode,
         themeAnimationDuration: Duration.zero,
         // Phones first. On a wide window the game keeps a phone's width.

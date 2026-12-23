@@ -51,6 +51,30 @@ class AppTokens extends ThemeExtension<AppTokens> {
     shadow: Color(0x99000000),
   );
 
+  /// Night on pure black, which saves battery on OLED screens.
+  static const black = AppTokens(
+    table: Color(0xFF1A1A1A),
+    tableEdge: Color(0xFF000000),
+    lacquer: Color(0xFF1F1F1F),
+    lacquerEdge: Color(0xFF000000),
+    panelTop: Color(0xFF000000),
+    panelBottom: Color(0xFF000000),
+    leaf: Color(0xFFE9BC62),
+    dust: Color(0xFFFBE3A6),
+    goldLight: Color(0xFFFBE3A6),
+    goldDeep: Color(0xFFC98F2E),
+    hairline: Color(0x4DE9BC62),
+    smoke: Color(0xFF5E5E5E),
+    stone: Color(0xFF242424),
+    cardFace: Color(0xFFFCF8EE),
+    cardFaceShade: Color(0xFFEFE6D2),
+    cardEdge: Color(0xFFC9B88F),
+    cardBack: Color(0xFF000000),
+    redSuit: Color(0xFFB3202A),
+    blackSuit: Color(0xFF14181D),
+    shadow: Color(0x99000000),
+  );
+
   static const day = AppTokens(
     table: Color(0xFFF3ECDC),
     tableEdge: Color(0xFFE6DFCF),
@@ -177,10 +201,27 @@ SystemUiOverlayStyle systemBars(ColorScheme scheme) =>
               : Brightness.light,
         );
 
-ThemeData buildTheme([Brightness brightness = Brightness.dark]) {
+/// [pureBlack] only changes the dark theme.
+ThemeData buildTheme([
+  Brightness brightness = Brightness.dark,
+  bool pureBlack = false,
+]) {
   final light = brightness == Brightness.light;
-  final tokens = light ? AppTokens.day : AppTokens.night;
-  final scheme = light ? _day : _night;
+  final tokens = light
+      ? AppTokens.day
+      : pureBlack
+      ? AppTokens.black
+      : AppTokens.night;
+  final scheme = light
+      ? _day
+      : pureBlack
+      ? _night.copyWith(
+          surface: const Color(0xFF000000),
+          surfaceContainer: const Color(0xFF0C0C0C),
+          surfaceContainerHigh: const Color(0xFF181818),
+          outlineVariant: const Color(0xFF2E2E2E),
+        )
+      : _night;
   final base = ThemeData(colorScheme: scheme, fontFamily: 'Figtree');
   final shape = RoundedRectangleBorder(
     borderRadius: BorderRadius.circular(AppTokens.radius),

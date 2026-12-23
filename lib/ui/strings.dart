@@ -125,6 +125,9 @@ class Strings {
   String get yourName => _t('Esmek', 'Ton nom', 'Your name');
   String get languageTitle => _t('Logha', 'Langue', 'Language');
   String get themeTitle => _t('Thème', 'Thème', 'Theme');
+  String get pureBlack => _t('Ak7el khales', 'Noir pur', 'Pure black');
+  String get pureBlackHint =>
+      _t('Lel thème el ghame9', 'Pour le thème sombre', 'For the dark theme');
   String themeMode(ThemeMode mode) => switch (mode) {
     ThemeMode.system => _t('Auto', 'Auto', 'Auto'),
     ThemeMode.light => _t('Fete7', 'Clair', 'Light'),

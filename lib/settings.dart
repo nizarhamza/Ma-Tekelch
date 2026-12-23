@@ -19,6 +19,7 @@ class Settings extends ChangeNotifier {
       themeMode =
           ThemeMode.values.asNameMap()[_prefs.getString('theme')] ??
           ThemeMode.system,
+      pureBlack = _prefs.getBool('pureBlack') ?? false,
       name = _prefs.getString('name') ?? '',
       lastCode = _prefs.getString('lastCode') ?? '',
       owner = _prefs.getString('owner'),
@@ -59,6 +60,9 @@ class Settings extends ChangeNotifier {
 
   /// Light, dark, or whatever the phone uses.
   ThemeMode themeMode;
+
+  /// Whether the dark theme is black instead of midnight blue.
+  bool pureBlack;
   String name;
   String lastCode;
 
@@ -137,6 +141,12 @@ class Settings extends ChangeNotifier {
   void setThemeMode(ThemeMode value) {
     themeMode = value;
     _prefs.setString('theme', value.name);
+    notifyListeners();
+  }
+
+  void setPureBlack(bool value) {
+    pureBlack = value;
+    _prefs.setBool('pureBlack', value);
     notifyListeners();
   }
 

@@ -77,13 +77,14 @@ Widget table(
   AppLanguage language, {
   double text = 1,
   Brightness brightness = Brightness.dark,
+  bool pureBlack = false,
 }) => RepaintBoundary(
   key: shotKey,
   child: StringsScope(
     strings: Strings(language),
     child: MaterialApp(
       debugShowCheckedModeBanner: false,
-      theme: buildTheme(brightness),
+      theme: buildTheme(brightness, pureBlack),
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(
           context,
