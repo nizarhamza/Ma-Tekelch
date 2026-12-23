@@ -37,8 +37,15 @@ void main() {
     await tester.tap(find.text('El3ab m3a 3 bots'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text('Aziza'), findsOneWidget);
     expect(settings.savedGame, isNotNull);
+    final bots = [
+      for (final seat in (settings.savedGame!['seats'] as List).skip(1))
+        (seat as Map)['name'] as String,
+    ];
+    expect(bots.toSet(), hasLength(3));
+    for (final bot in bots) {
+      expect(find.text(bot), findsOneWidget);
+    }
 
     await tester.tap(find.byIcon(Icons.close_rounded));
     await tester.pump(const Duration(milliseconds: 400));
@@ -49,7 +56,10 @@ void main() {
     await tester.tap(find.textContaining('Kammel el partie'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text('Aziza'), findsOneWidget);
+    // The same opponents are still there.
+    for (final bot in bots) {
+      expect(find.text(bot), findsOneWidget);
+    }
     // Leave as a player would, which also stops the bots' timers.
     await tester.tap(find.byIcon(Icons.close_rounded));
     await tester.pump(const Duration(milliseconds: 400));

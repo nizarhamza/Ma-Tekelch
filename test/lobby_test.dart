@@ -61,7 +61,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     await shoot(tester, 'lobby-started');
     expect(find.text('Sami'), findsOneWidget);
-    expect(find.text('Hedi'), findsOneWidget);
+    final bots = host.seats.where((s) => s.kind == SeatKind.bot);
+    expect(bots, hasLength(2));
+    for (final bot in bots) {
+      expect(find.text(bot.name), findsOneWidget);
+    }
     await tester.pumpWidget(const SizedBox());
     host.dispose();
   });

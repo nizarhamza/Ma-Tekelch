@@ -414,13 +414,31 @@ void main() {
     }),
   );
 
+  test('bots change from game to game and never share a name', () {
+    final seen = <String>{};
+    for (var i = 0; i < 40; i++) {
+      // A player may have the name of a bot, in any case.
+      final s = HostSession.offline(name: 'aziza', think: quickMove);
+      final names = {for (final p in s.seats) p.name.toLowerCase()};
+      expect(names, hasLength(4));
+      seen.addAll(names);
+      s.dispose();
+    }
+    expect(seen.length, greaterThan(10));
+  });
+
   test(
     'offline: another game starts at once',
     () => run(() {
       final s = HostSession.offline(name: 'Me', think: quickMove);
       live.add(s);
       playOut([s]);
+      Set<String> bots() => {for (final b in s.seats.skip(1)) b.name};
+      final before = bots();
       s.playAgain();
+      expect(s.seats.first.name, 'Me');
+      expect(bots(), hasLength(3));
+      expect(bots().intersection(before), isEmpty);
       expect(s.status, SessionStatus.playing);
       expect(s.view!.history, isEmpty);
       playOut([s]);

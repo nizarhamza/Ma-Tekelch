@@ -166,7 +166,47 @@ class Pace {
   final Duration choose, play, showTrick;
 }
 
-const botNames = ['Aziza', 'Hedi', 'Mongi', 'Zohra'];
+/// Bots take three of these for each game. Short, to fit above the cards.
+const botNames = [
+  'Ali',
+  'Amor',
+  'Aziza',
+  'Béchir',
+  'Chedly',
+  'Dalila',
+  'Fatma',
+  'Habib',
+  'Halima',
+  'Hedi',
+  'Jamila',
+  'Khmais',
+  'Latifa',
+  'Lotfi',
+  'Moncef',
+  'Mongi',
+  'Mounira',
+  'Naima',
+  'Nejib',
+  'Radhia',
+  'Ridha',
+  'Saida',
+  'Salah',
+  'Souad',
+  'Tahar',
+  'Taoufik',
+  'Wassila',
+  'Zohra',
+];
+
+/// A name at random that nobody in [taken] has.
+String pickBotName(Iterable<String> taken) {
+  final used = {for (final name in taken) name.toLowerCase()};
+  final free = [
+    for (final name in botNames)
+      if (!used.contains(name.toLowerCase())) name,
+  ];
+  return free[Random().nextInt(free.length)];
+}
 
 /// Runs the game on this phone, alone with bots or for an online room.
 class HostSession extends GameSession {
@@ -193,10 +233,10 @@ class HostSession extends GameSession {
       think: think,
       onSave: onSave,
     );
-    s.seats = [
-      Seat(SeatKind.human, name),
-      for (var i = 0; i < 3; i++) Seat(SeatKind.bot, botNames[i]),
-    ];
+    s.seats = [Seat(SeatKind.human, name)];
+    for (var i = 0; i < 3; i++) {
+      s.seats.add(s._botSeat());
+    }
     s._engine = GameEngine(random: random);
     s.status = SessionStatus.playing;
     s._changed();
@@ -355,16 +395,18 @@ class HostSession extends GameSession {
   void start() {
     if (status != SessionStatus.lobby) return;
     for (var i = 0; i < 4; i++) {
-      if (seats[i].kind == SeatKind.open) seats[i] = _botSeat(i);
+      if (seats[i].kind == SeatKind.open) seats[i] = _botSeat();
     }
     _engine = GameEngine();
     status = SessionStatus.playing;
     _changed();
   }
 
-  /// Named by the place around the host, so no two bots share a name.
-  Seat _botSeat(int at) =>
-      Seat(SeatKind.bot, botNames[(at - seat) % seats.length - 1]);
+  /// No two players share a name. The names in [before] are not used either.
+  Seat _botSeat([Iterable<String> before = const []]) => Seat(
+    SeatKind.bot,
+    pickBotName([...before, for (final s in seats) s.name]),
+  );
 
   /// Before the start, the host decides who sits where. The player at [from]
   /// goes to [to], and those in between move up.
@@ -382,6 +424,11 @@ class HostSession extends GameSession {
   void playAgain() {
     if (_ended || _engine?.phase != Phase.gameDone) return;
     if (transport == null) {
+      // Other opponents sit down.
+      final before = [for (final s in seats) s.name];
+      for (final (i, s) in seats.indexed) {
+        if (s.kind == SeatKind.bot) seats[i] = _botSeat(before);
+      }
       _engine = GameEngine();
     } else {
       // Friends may take the places of the bots before the next start.
@@ -596,7 +643,7 @@ class HostSession extends GameSession {
       if (_engine == null) {
         _fill(seat, SeatKind.open, '');
       } else {
-        seats[index] = _botSeat(index);
+        seats[index] = _botSeat();
       }
       _changed();
       return;
