@@ -408,6 +408,7 @@ class _TableViewState extends State<TableView> with TickerProviderStateMixin {
             ),
           ),
         ),
+        RequestBar(session),
         if (session.canTakeOver)
           Padding(
             padding: const EdgeInsets.fromLTRB(

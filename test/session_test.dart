@@ -246,7 +246,8 @@ void main() {
       h.start();
       wait(1);
       wire.offline = true;
-      for (var i = 0; i < 60; i++) {
+      // One round. How long the bot needs depends on the cards.
+      for (var i = 0; i < 60 || h.view!.history.isEmpty && i < 150; i++) {
         autoPlay(h);
         wait(1);
       }

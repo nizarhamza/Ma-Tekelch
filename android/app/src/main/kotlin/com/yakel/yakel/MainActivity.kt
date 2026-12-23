@@ -60,6 +60,15 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "matekelch/device")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "key" -> runCatching { deviceKey(call.arguments as String) }
+                        .onSuccess { result.success(it) }
+                        .onFailure { result.error("key", it.message, null) }
+                    else -> result.notImplemented()
+                }
+            }
         updates = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "matekelch/update")
         updates?.setMethodCallHandler { call, result ->
             when (call.method) {
@@ -78,6 +87,17 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+    }
+
+    /** The key of this phone, [new] when it has none. Android backs up nothing in this folder. */
+    private fun deviceKey(new: String): String {
+        val file = File(noBackupFilesDir, "device_key")
+        if (file.exists()) file.readText().takeIf { it.isNotEmpty() }?.let { return it }
+        // Complete or not at all, even when the phone turns off here.
+        val fresh = File(noBackupFilesDir, "device_key.new")
+        fresh.writeText(new)
+        check(fresh.renameTo(file))
+        return new
     }
 
     @Suppress("DEPRECATION")

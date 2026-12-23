@@ -63,7 +63,10 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   /// How many people are in the room, null before the host said so.
   int? _people;
 
-  /// Somebody wrote, came in or came back.
+  /// How many wait for an answer.
+  int _asking = 0;
+
+  /// Somebody wrote, came in, came back, or wants to.
   void _hearRoom() {
     final first = _people == null;
     final message = session.chat.where((m) => !m.mine).lastOrNull;
@@ -75,8 +78,12 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     final people = session.seats
         .where((s) => s.kind == SeatKind.human && s.online)
         .length;
-    if (!first && people > _people!) _sounds?.play(Sound.join);
+    final asking = session.requests.length;
+    if (!first && (people > _people! || asking > _asking)) {
+      _sounds?.play(Sound.join);
+    }
     _people = people;
+    _asking = asking;
   }
 
   /// During the game, unless people are talking.
@@ -99,9 +106,12 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   void _endVoice() {
     if (session.status
         case SessionStatus.connecting ||
+            SessionStatus.asking ||
+            // It can still connect.
+            SessionStatus.noConnection ||
             SessionStatus.lobby ||
             SessionStatus.playing) {
-      return;
+      if (session.transport != null) return;
     }
     voice?.hangUp();
   }
@@ -162,7 +172,8 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
             child: switch (session.status) {
               SessionStatus.playing when session.view != null => TableView(
                 session,
-                voice: voice,
+                // Nobody to talk to, after going on without the friends.
+                voice: session.transport == null ? null : voice,
                 onLeave: leave,
               ),
               SessionStatus.connecting => _Notice(
@@ -175,9 +186,37 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                 voice: voice,
                 onLeave: leave,
               ),
+              SessionStatus.asking => _Notice(
+                text: s.asking,
+                busy: true,
+                onBack: leave,
+              ),
+              SessionStatus.declined => _Notice(
+                text: s.declined,
+                onBack: leave,
+              ),
               SessionStatus.noConnection => _Notice(
                 text: s.noConnection,
                 onBack: leave,
+                actions: [
+                  FilledButton(onPressed: session.retry, child: Text(s.retry)),
+                  if (session.canPlayAlone) ...[
+                    const SizedBox(height: AppTokens.md),
+                    OutlinedButton(
+                      onPressed: session.playAlone,
+                      child: Text(s.playAlone),
+                    ),
+                    const SizedBox(height: AppTokens.xs),
+                    Text(
+                      s.playAloneHint,
+                      textAlign: TextAlign.center,
+                      style: context.text.bodyMedium!.copyWith(
+                        color: context.colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: AppTokens.md),
+                ],
               ),
               SessionStatus.roomNotFound => _Notice(
                 text: s.roomNotFound,
@@ -203,7 +242,15 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
 }
 
 class _Notice extends StatelessWidget {
-  const _Notice({required this.text, required this.onBack, this.busy = false});
+  const _Notice({
+    required this.text,
+    required this.onBack,
+    this.busy = false,
+    this.actions = const [],
+  });
+
+  /// What can be done, other than going back.
+  final List<Widget> actions;
   final String text;
   final bool busy;
   final VoidCallback onBack;
@@ -224,6 +271,7 @@ class _Notice extends StatelessWidget {
             style: context.text.headlineSmall,
           ),
           const SizedBox(height: AppTokens.lg),
+          ...actions,
           OutlinedButton(
             onPressed: onBack,
             child: Text(Strings.of(context).back),

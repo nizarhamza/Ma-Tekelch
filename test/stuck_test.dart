@@ -249,8 +249,9 @@ void main() {
         expect(a.isHost, isTrue);
         expect(b.hostSeat, 1);
         expect(back.view!.history.length, greaterThanOrEqualTo(5));
-        expect(saved, isNull, reason: 'the old game is no longer its own');
         play([a, b, back], 9);
+        // Kept for a while, in case the friend had just stopped as well.
+        expect(saved, isNull, reason: 'the old game is no longer its own');
         expect(back.view!.liveScores, a.view!.liveScores);
         // The new host can go as well.
         kill(a);

@@ -15,8 +15,8 @@ class LocalRealtime {
   final topics = <WebSocket, Set<String>>{};
   String get url => 'http://127.0.0.1:${_server.port}';
 
-  Future<void> start() async {
-    _server = await HttpServer.bind('127.0.0.1', 0);
+  Future<void> start([int port = 0]) async {
+    _server = await HttpServer.bind('127.0.0.1', port);
     _server.listen((request) async {
       if (!WebSocketTransformer.isUpgradeRequest(request)) {
         // The client's fallback while it is disconnected. Lost here.
@@ -203,6 +203,59 @@ void main() {
     }, 'two more rounds');
     expect(guest.view!.liveScores, host.view!.liveScores);
     expect(host.seats[1].online, isTrue);
+    host.dispose();
+    guest.dispose();
+    for (final c in clients) {
+      await c.dispose();
+    }
+    await server.stop();
+  });
+
+  test('trying again after the server could not be reached', () async {
+    // Finds a free port, and leaves it closed at first.
+    final probe = await HttpServer.bind('127.0.0.1', 0);
+    final port = probe.port;
+    await probe.close();
+    final clients = [
+      for (var i = 0; i < 2; i++)
+        SupabaseClient('http://127.0.0.1:$port', 'test-key'),
+    ];
+    const patience = Duration(seconds: 2);
+    final host = HostSession.online(
+      name: 'Host',
+      code: 'ABCDE',
+      transport: SupabaseTransport(clients[0], patience),
+      think: quickMove,
+    );
+    final guest = GuestSession(
+      code: 'ABCDE',
+      name: 'Guest',
+      id: 'guest',
+      transport: SupabaseTransport(clients[1], patience),
+    );
+    await Future.wait([host.connect(), guest.connect()]);
+    expect(host.status, SessionStatus.noConnection);
+    expect(guest.status, SessionStatus.noConnection);
+    host.retry(); // Too early.
+    expect(host.status, SessionStatus.connecting);
+    await until(
+      () => host.status == SessionStatus.noConnection,
+      'the second attempt to fail',
+    );
+
+    final server = LocalRealtime();
+    await server.start(port);
+    void again() {
+      host.retry();
+      guest.retry();
+    }
+
+    await until(() {
+      again();
+      return host.status == SessionStatus.lobby &&
+          guest.status == SessionStatus.lobby;
+    }, 'both in the room');
+    expect(host.seats[1].name, 'Guest');
     host.dispose();
     guest.dispose();
     for (final c in clients) {

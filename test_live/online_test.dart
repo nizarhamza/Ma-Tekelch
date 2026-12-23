@@ -142,7 +142,8 @@ void main() {
       );
       final guest = Room(joined);
       await joined.connect();
-      await until(() => guest.seat != null, 'a seat');
+      // The host may have to allow it.
+      await until(() => guest.seat != null, 'a seat', seconds: 60);
       // ignore: avoid_print
       print('in the room');
       await until(() => guest.view != null, 'the start', seconds: 60);
@@ -163,7 +164,10 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 500));
       }
       // ignore: avoid_print
-      print('guest played $played cards, round ${guest.view!.roundNumber}');
+      print(
+        'guest played $played cards, round ${guest.view!.roundNumber}, '
+        '${guest.view!.phase.name}, hands ${guest.view!.handCounts}',
+      );
       await guest.leave();
       await c.dispose();
     },

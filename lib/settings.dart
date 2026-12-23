@@ -10,7 +10,8 @@ import 'ui/strings.dart';
 
 /// What the phone remembers between two launches.
 class Settings extends ChangeNotifier {
-  Settings(this._prefs)
+  /// [deviceKey] when it is kept elsewhere. See [loadDeviceKey].
+  Settings(this._prefs, {String? deviceKey})
     : language =
           AppLanguage.values.asNameMap()[_prefs.getString('language')] ??
           AppLanguage.forDevice(
@@ -26,7 +27,8 @@ class Settings extends ChangeNotifier {
       lastCode = _prefs.getString('lastCode') ?? '',
       owner = _prefs.getString('owner'),
       erasedAt = _prefs.getInt('erasedAt') ?? 0 {
-    var key = _prefs.getString('deviceKey');
+    var key = deviceKey ?? _prefs.getString('deviceKey');
+    if (deviceKey != null) _prefs.remove('deviceKey');
     if (key == null) {
       key = randomCode(52);
       _prefs
@@ -34,7 +36,7 @@ class Settings extends ChangeNotifier {
         // Older versions showed this one to everybody in the room.
         ..remove('deviceId');
     }
-    deviceKey = key;
+    this.deviceKey = key;
     final saved = _prefs.getString('game');
     if (saved != null) {
       savedGame = HostSession.readSave(saved);

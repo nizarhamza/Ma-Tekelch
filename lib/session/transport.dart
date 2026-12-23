@@ -54,6 +54,9 @@ class SupabaseTransport implements RoomTransport {
   RealtimeChannel? _channel;
   bool _connected = false;
 
+  /// Somebody waits in [open].
+  Completer<void>? _first;
+
   @override
   Stream<Message> get messages => _messages.stream;
 
@@ -65,7 +68,8 @@ class SupabaseTransport implements RoomTransport {
 
   @override
   Future<void> open(String code) async {
-    final connected = Completer<void>();
+    // The client goes on trying after an attempt that took too long.
+    if (_channel != null) return _online(patience);
     final channel = _client.channel('yakel-$code');
     _channel = channel;
     channel
@@ -78,20 +82,31 @@ class SupabaseTransport implements RoomTransport {
           },
         )
         .subscribe((status, error) {
+          if (_channel != channel) return;
           _connected = status == RealtimeSubscribeStatus.subscribed;
+          final first = _first;
           if (_connected) {
-            if (!connected.isCompleted) {
-              connected.complete();
+            if (first != null && !first.isCompleted) {
+              first.complete();
             } else if (!_reconnected.isClosed) {
               _reconnected.add(null);
             }
-          } else if (status == RealtimeSubscribeStatus.closed &&
-              !connected.isCompleted) {
-            connected.completeError(StateError(status.name));
+          } else if (status == RealtimeSubscribeStatus.closed) {
+            // This one is over. The next attempt opens another.
+            _channel = null;
+            if (first != null && !first.isCompleted) {
+              first.completeError(StateError(status.name));
+            }
           }
           // After any other error the client tries again by itself.
         });
-    await connected.future.timeout(patience);
+    await _online(patience);
+  }
+
+  /// Waits for the connection.
+  Future<void> _online(Duration patience) {
+    if (_connected) return Future.value();
+    return (_first = Completer<void>()).future.timeout(patience);
   }
 
   @override

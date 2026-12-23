@@ -8,6 +8,7 @@ import 'package:share_plus/share_plus.dart';
 import '../invite.dart';
 import '../session/session.dart';
 import '../session/voice.dart';
+import 'card_widgets.dart';
 import 'panels.dart';
 import 'strings.dart';
 import 'theme.dart';
@@ -595,4 +596,97 @@ class _CountdownState extends State<Countdown> {
       left == null ? null : (left.inMilliseconds / 1000).ceil(),
     );
   }
+}
+
+/// Tells the host that somebody wants to come into the running game.
+class RequestBar extends StatelessWidget {
+  const RequestBar(this.session, {super.key});
+  final GameSession session;
+
+  @override
+  Widget build(BuildContext context) {
+    final request = session.requests.firstOrNull;
+    if (request == null) return const SizedBox.shrink();
+    final s = Strings.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppTokens.base,
+        AppTokens.sm,
+        AppTokens.base,
+        0,
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                s.wantsIn(request.name),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: context.text.titleMedium,
+              ),
+            ),
+          ),
+          const SizedBox(width: AppTokens.md),
+          FilledButton(
+            onPressed: () => _answer(context, request),
+            child: Text(s.answer),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _answer(
+    BuildContext context,
+    JoinRequest request,
+  ) => showDialog<void>(
+    context: context,
+    builder: (context) => ListenableBuilder(
+      listenable: session,
+      builder: (context, _) {
+        final s = Strings.of(context);
+        final waits = session.requests.contains(request);
+        void answer(int? seat) {
+          Navigator.pop(context);
+          session.answer(request, seat);
+        }
+
+        return AlertDialog(
+          scrollable: true,
+          title: Text(s.wantsIn(request.name)),
+          content: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(waits ? s.whichSeat : s.gaveUp(request.name)),
+              // Somebody may come back while the host is thinking.
+              for (final seat in waits ? session.freeSeats : const <int>[]) ...[
+                const SizedBox(height: AppTokens.sm),
+                OutlinedButton.icon(
+                  onPressed: () => answer(seat),
+                  icon: session.seats[seat].kind == SeatKind.bot
+                      ? BotIcon(size: 18, label: s.bot)
+                      : Icon(
+                          Icons.wifi_off_rounded,
+                          size: 18,
+                          semanticLabel: s.away,
+                        ),
+                  label: Text(s.seatOf(session.seats[seat].name)),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            if (waits)
+              TextButton(onPressed: () => answer(null), child: Text(s.refuse)),
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text(s.cancel),
+            ),
+          ],
+        );
+      },
+    ),
+  );
 }

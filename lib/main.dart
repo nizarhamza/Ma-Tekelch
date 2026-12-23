@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'account.dart';
+import 'device_key.dart';
 import 'session/transport.dart';
 import 'settings.dart';
 import 'sound.dart';
@@ -25,7 +26,8 @@ Future<void> main() async {
       ], await rootBundle.loadString('assets/fonts/$font-OFL.txt'));
     }
   });
-  final settings = Settings(await SharedPreferences.getInstance());
+  final prefs = await SharedPreferences.getInstance();
+  final settings = Settings(prefs, deviceKey: await loadDeviceKey(prefs));
   final account = OnlineConfig.isReady
       ? Account(settings, SupabaseCloud())
       : null;

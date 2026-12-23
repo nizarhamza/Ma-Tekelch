@@ -205,6 +205,41 @@ class Strings {
   );
   String get connecting => _t('Connexion...', 'Connexion...', 'Connecting...');
   String get retry => _t('3awed', 'Réessayer', 'Try again');
+  String get playAlone =>
+      _t('Kammel m3a el bots', 'Continuer avec des bots', 'Continue with bots');
+  String get playAloneHint => _t(
+    'S7abek ma ynajmouch yarj3ou lel partie hedhi.',
+    'Tes amis ne pourront plus revenir dans cette partie.',
+    'Your friends cannot come back to this game.',
+  );
+  String get asking => _t(
+    'Nestannew moula el room ydakhlek...',
+    'En attente de l\'accord du créateur de la table...',
+    'Waiting for the room\'s creator to let you in...',
+  );
+  String get declined => _t(
+    'Moula el room ma dakhlekch.',
+    'Le créateur de la table ne t\'a pas laissé entrer.',
+    'The room\'s creator did not let you in.',
+  );
+  String wantsIn(String name) =>
+      _t('$name y7eb yodkhel', '$name veut entrer', '$name wants to come in');
+  String get answer => _t('Jaweb', 'Répondre', 'Answer');
+  String get whichSeat => _t(
+    'Ken kan yal3eb m3akom, a3tih blastou. Yekhou nou9atha.',
+    'Si cette personne jouait avec vous, rends-lui sa place. Elle en garde '
+        'les points.',
+    'If they were playing with you, give them their seat back. It keeps its '
+        'points.',
+  );
+  String seatOf(String name) =>
+      _t('Blaset $name', 'Place de $name', '$name\'s seat');
+  String gaveUp(String name) => _t(
+    '$name ma 3adech yestanna.',
+    '$name n\'attend plus.',
+    '$name is no longer waiting.',
+  );
+  String get refuse => _t('La', 'Refuser', 'Refuse');
   String get noConnection => _t(
     'Ma famech connexion. Chouf el internet.',
     'Connexion impossible. Vérifie ton accès internet.',

@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart' show StringCharacters;
 import '../game/bot.dart';
 import '../game/cards.dart';
 import '../game/engine.dart';
+import '../steady.dart';
 import 'transport.dart';
 
 /// Increase when the messages change, so mismatched app versions say so.
@@ -57,7 +58,7 @@ class Seat {
   /// Private id of a guest's device. Null for the host, bots and open seats.
   String? id;
   bool online;
-  DateTime lastSeen = clock.now();
+  DateTime lastSeen = steadyNow();
 
   /// A bot plays this seat, for good or until the person reconnects.
   bool get automatic => kind == SeatKind.bot || !online;
@@ -79,6 +80,12 @@ enum SessionStatus {
   wrongVersion,
   noConnection,
   hostGone,
+
+  /// The host is asked whether this player may come in.
+  asking,
+
+  /// The host said no.
+  declined,
 
   /// The host does not want this player in the room.
   removed,
@@ -191,12 +198,40 @@ abstract class GameSession extends ChangeNotifier {
   /// The host sends the guest in [seat] away, who cannot come back.
   void remove(int seat) {}
 
+  /// People who want to come in, but need the consent of the host. Somebody
+  /// may have a new phone, and want their old seat back.
+  List<JoinRequest> get requests => const [];
+
+  /// The seats the host can give to one of [requests]: those of players who are
+  /// away, and those of bots.
+  List<int> get freeSeats => const [];
+
+  /// Gives [seat] to the one who asked, or refuses when it is null.
+  void answer(JoinRequest request, int? seat) {}
+
+  /// Tries to connect again, after [SessionStatus.noConnection].
+  void retry() {}
+
+  /// Whether this game can go on without the friends. See [playAlone].
+  bool get canPlayAlone => false;
+
+  /// Goes on with the same game, and bots in the place of the friends.
+  void playAlone() {}
+
   /// Leaves for good. The seat goes to a bot.
   Future<void> leave();
 
   /// What this session has become, when another phone runs the game from now
   /// on. This one has ended then. See [Room].
   GameSession? get replacement => null;
+}
+
+/// Somebody at the door of a running game.
+class JoinRequest {
+  JoinRequest(this.id, this.name);
+  final String id;
+  String name;
+  DateTime lastSeen = steadyNow();
 }
 
 /// A session that keeps its own state.
@@ -214,7 +249,7 @@ abstract class _Session extends GameSession {
 
   @override
   Duration? get timeLeft {
-    final left = _deadline?.difference(clock.now());
+    final left = _deadline?.difference(steadyNow());
     return left == null || left.isNegative
         ? _deadline == null
               ? null
@@ -430,6 +465,20 @@ class HostSession extends _Session {
     return s;
   }
 
+  /// Takes back the game [saved], which [from] had given away.
+  factory HostSession._again(GuestSession from, Map<String, dynamic> saved) =>
+      HostSession.resume(
+          saved,
+          id: from.id,
+          transport: from.transport,
+          pace: from.pace,
+          think: from.think,
+          onSave: from.onSave,
+        )
+        ..status = SessionStatus.playing
+        .._listen()
+        .._changed();
+
   /// The game stored as [text], or null when it cannot be continued.
   static Map<String, dynamic>? readSave(String text) {
     try {
@@ -500,6 +549,12 @@ class HostSession extends _Session {
   /// Seats whose player let the time run out, and did not play since.
   final _absent = <Seat>{};
 
+  /// Phones that were refused at the door. Until the game goes to another phone.
+  final _declined = <String>{};
+
+  @override
+  List<JoinRequest> requests = const [];
+
   /// The moment of the game that [_deadline] is for.
   (int, Phase)? _limited;
 
@@ -509,8 +564,11 @@ class HostSession extends _Session {
   /// The host before this one, if any.
   String? _before;
 
+  /// When somebody last spoke to another phone as the host, by that phone.
+  final _otherHosts = <String, DateTime>{};
+
   /// Since when this phone is here without a break.
-  DateTime _here = clock.now();
+  DateTime _here = steadyNow();
 
   final _chat = <({int seq, String? from, int? n, ChatMessage message})>[];
   int _chatSeq = 0;
@@ -529,7 +587,7 @@ class HostSession extends _Session {
   StreamSubscription<Message>? _incoming;
   StreamSubscription<void>? _back;
   bool _ended = false;
-  DateTime _lastBeat = clock.now();
+  DateTime _lastBeat = steadyNow();
   DateTime? _lostAt;
 
   /// Lets guests tell this run of the app from an earlier one, whose revision
@@ -560,10 +618,46 @@ class HostSession extends _Session {
     _changed();
   }
 
+  @override
+  void retry() {
+    if (!_ended && status == SessionStatus.noConnection) unawaited(connect());
+  }
+
+  @override
+  bool get canPlayAlone =>
+      !_ended && status == SessionStatus.noConnection && _engine != null;
+
+  @override
+  void playAlone() {
+    if (!canPlayAlone) return;
+    final next = HostSession._(
+      id: id,
+      code: null,
+      transport: null,
+      pace: pace,
+      think: think,
+      onSave: onSave,
+    );
+    next
+      ..seats = [
+        for (final s in seats)
+          s.id == null
+              ? Seat(s.kind, s.name)
+              // The name stays: it is still their score.
+              : Seat(SeatKind.bot, s.name),
+      ]
+      .._engine = _engine
+      ..status = SessionStatus.playing
+      .._changed();
+    unawaited(_stop());
+    replacement = next;
+    notifyListeners();
+  }
+
   void _listen() {
     _incoming ??= transport!.messages.listen(_receive);
     _back ??= transport!.reconnected.listen((_) => _online());
-    _here = _lastBeat = clock.now();
+    _here = _lastBeat = steadyNow();
     _beat = Timer.periodic(heartbeat, (_) => _heartbeat());
   }
 
@@ -576,10 +670,10 @@ class HostSession extends _Session {
 
   /// Nobody could be heard, which says nothing about the guests.
   void _forgiveSilence() {
-    _here = clock.now();
+    _here = steadyNow();
     _limited = null;
     for (final seat in seats) {
-      seat.lastSeen = clock.now();
+      seat.lastSeen = steadyNow();
     }
   }
 
@@ -686,26 +780,24 @@ class HostSession extends _Session {
     final engine = _engine;
     if (engine != null) {
       view = engine.viewFor(seat);
-      onSave?.call(
-        engine.phase == Phase.gameDone
-            ? null
-            : {
-                'v': saveVersion,
-                'id': id,
-                'code': code,
-                'term': _term,
-                'run': _run,
-                'banned': [..._banned],
-                'revision': _revision,
-                'seats': [for (final s in seats) s.toJson(withId: true)],
-                'engine': engine.toJson(),
-              },
-      );
+      onSave?.call(engine.phase == Phase.gameDone ? null : _save(engine));
       _plan(engine);
     }
     _sendState();
     notifyListeners();
   }
+
+  Map<String, dynamic> _save(GameEngine engine) => {
+    'v': saveVersion,
+    'id': id,
+    'code': code,
+    'term': _term,
+    'run': _run,
+    'banned': [..._banned],
+    'revision': _revision,
+    'seats': [for (final s in seats) s.toJson(withId: true)],
+    'engine': engine.toJson(),
+  };
 
   /// Friends wait for one another, so nobody may take forever. Alone against
   /// bots there is all the time in the world.
@@ -717,7 +809,7 @@ class HostSession extends _Session {
       _deadline = null;
       return;
     }
-    final now = clock.now();
+    final now = steadyNow();
     final moment = (engine.viewFor(0).step, engine.phase);
     if (_limited != moment || _deadline == null) {
       _limited = moment;
@@ -849,7 +941,7 @@ class HostSession extends _Session {
       return;
     }
     // A flood is slowed down: the guest repeats what was not taken.
-    final now = clock.now();
+    final now = steadyNow();
     final times = _chatTimes.putIfAbsent(id, () => [])
       ..removeWhere((t) => now.difference(t) > const Duration(seconds: 10));
     if (times.length >= 6) return;
@@ -895,7 +987,7 @@ class HostSession extends _Session {
 
   void _heartbeat() {
     _tell({'t': 'beat', 'rev': _revision, 'run': _run});
-    final now = clock.now();
+    final now = steadyNow();
     // The phone slept or showed another app: the timer was late.
     final slept = now.difference(_lastBeat) > heartbeat * 2;
     _lastBeat = now;
@@ -911,6 +1003,14 @@ class HostSession extends _Session {
         notifyListeners();
       }
       if (now.difference(_lostAt!) < hostOutage) return;
+    }
+    final here = [
+      for (final r in requests)
+        if (now.difference(r.lastSeen) < _patience) r,
+    ];
+    if (here.length < requests.length) {
+      requests = here;
+      notifyListeners();
     }
     var changed = false;
     for (final seat in seats) {
@@ -933,14 +1033,27 @@ class HostSession extends _Session {
       _hearHost(id, index, m);
       return;
     }
+    if (m['t'] == 'moved') {
+      // Its guests know it by this number, and now have to follow this phone.
+      final term = m['term'];
+      if (m['to'] == this.id && index >= 0 && term is int && term >= _term) {
+        if (term > _term + 1000) return;
+        _term = term + 1;
+        _changed();
+      }
+      return;
+    }
     // Meant for the phone that ran this game before or after.
-    if (m['host'] is String && m['host'] != this.id) return;
+    if (m['host'] case final String host when host != this.id) {
+      if (index >= 0 && host != id) _otherHosts[host] = steadyNow();
+      return;
+    }
     if (m['t'] == 'join') {
       _join(id, m, index);
       return;
     }
     if (index < 0) return;
-    final seat = seats[index]..lastSeen = clock.now();
+    final seat = seats[index]..lastSeen = steadyNow();
     _followed = true;
     if (m['t'] == 'leave') {
       _vacate(index);
@@ -1005,10 +1118,14 @@ class HostSession extends _Session {
   void _hearHost(String other, int index, Message m) {
     final term = m['term'];
     if (index < 0 || term is! int) return;
-    final since = clock.now().difference(_here);
+    final since = steadyNow().difference(_here);
     if (m['t'] == 'keep') {
-      // The host before never left, and the others are with it.
-      if (other == _before && m['to'] == id && !_followed) _yield(other, m);
+      if (m['to'] != id) return;
+      if (_loses(other, index, term)) {
+        _yield(other, m);
+      } else if (m['last'] != true) {
+        _tell({'t': 'keep', 'to': other, 'last': true});
+      }
       return;
     }
     if (term < _term) {
@@ -1029,10 +1146,25 @@ class HostSession extends _Session {
     }
   }
 
+  /// Both phones run the game, and neither gave way by itself. Both decide this
+  /// in the same way. Who is followed counts, not who says to be: nobody can
+  /// speak for somebody else.
+  bool _loses(String other, int index, int term) {
+    final mine =
+        _followed &&
+        seats.any((s) => s.id != null && s.id != other && s.online);
+    final heard = _otherHosts[other];
+    final theirs =
+        heard != null && steadyNow().difference(heard) <= offlineAfter;
+    if (mine != theirs) return theirs;
+    return term == _term ? index < seat : term > _term;
+  }
+
   /// Plays on as a guest of [other].
   void _yield(String other, Message m) {
     _tell({'t': 'moved', 'to': other});
-    onSave?.call(null);
+    final engine = _engine;
+    if (engine == null) onSave?.call(null);
     final next = GuestSession(
       code: code!,
       name: seats[seat].name,
@@ -1042,6 +1174,12 @@ class HostSession extends _Session {
       think: think,
       onSave: onSave,
     ).._follow(other, m['term'] as int);
+    if (engine != null) {
+      next._given = (
+        save: _save(engine),
+        lower: seat < seats.indexWhere((s) => s.id == other),
+      );
+    }
     _release();
     replacement = next;
     next
@@ -1060,13 +1198,21 @@ class HostSession extends _Session {
       _tell({'t': 'refused', 'to': id, 'why': 'removed'});
       return;
     }
+    if (_declined.contains(id)) {
+      _tell({'t': 'refused', 'to': id, 'why': 'full', 'declined': true});
+      return;
+    }
     final name = cleanName('${m['name']}');
     if (known >= 0) {
       seats[known]
         ..online = true
-        ..lastSeen = clock.now()
+        ..lastSeen = steadyNow()
         ..name = name;
       _changed();
+      return;
+    }
+    if (_mustAsk(name)) {
+      _ask(id, name);
       return;
     }
     // Before the start: an open seat. After it: replace a bot.
@@ -1085,13 +1231,74 @@ class HostSession extends _Session {
     _changed();
   }
 
+  /// Guests ask again every two seconds.
+  static const _patience = Duration(seconds: 10);
+
+  /// Only the players who are away.
+  Iterable<Seat> get _away => seats.where((s) => s.id != null && !s.online);
+
+  /// Somebody who lost their old phone, or reinstalled the app, is a stranger
+  /// to this one. Only the host can tell whether the seat is theirs.
+  bool _mustAsk(String name) =>
+      _engine != null &&
+      _away.isNotEmpty &&
+      (seats.every((s) => s.kind != SeatKind.bot) ||
+          _away.any((s) => s.name.toLowerCase() == name.toLowerCase()));
+
+  void _ask(String id, String name) {
+    final known = requests.where((r) => r.id == id).firstOrNull;
+    if (known != null) {
+      known
+        ..name = name
+        ..lastSeen = steadyNow();
+    } else {
+      if (requests.length >= 3) {
+        _tell({'t': 'refused', 'to': id, 'why': 'full'});
+        return;
+      }
+      requests = [...requests, JoinRequest(id, name)];
+      notifyListeners();
+    }
+    _tell({'t': 'wait', 'to': id});
+  }
+
+  @override
+  List<int> get freeSeats => [
+    for (final (i, s) in seats.indexed)
+      if (s.id != null && !s.online) i,
+    for (final (i, s) in seats.indexed)
+      if (s.kind == SeatKind.bot) i,
+  ];
+
+  @override
+  void answer(JoinRequest request, int? seat) {
+    if (_ended || !requests.contains(request)) return;
+    // They may have come back, while the host was thinking.
+    if (seat != null && !freeSeats.contains(seat)) return;
+    requests = [...requests]..remove(request);
+    if (seat == null) {
+      _declined.add(request.id);
+      _tell({
+        't': 'refused',
+        'to': request.id,
+        'why': 'full',
+        'declined': true,
+      });
+      notifyListeners();
+      return;
+    }
+    _absent.remove(seats[seat]);
+    _fill(seats[seat], SeatKind.human, request.name, id: request.id);
+    _changed();
+  }
+
   /// The seat stays the same object, since the host may be dragging it.
   void _fill(Seat seat, SeatKind kind, String name, {String? id}) => seat
     ..kind = kind
     ..name = name
     ..id = id
     ..online = true
-    ..lastSeen = clock.now();
+    ..lastSeen = steadyNow();
 
   @override
   Future<void> leave() async {
@@ -1191,7 +1398,7 @@ class GuestSession extends _Session {
 
   int _revision = -1;
   int _run = 0;
-  DateTime _lastHeard = clock.now();
+  DateTime _lastHeard = steadyNow();
   Timer? _beat;
   Timer? _joining;
   Timer? _resend;
@@ -1224,7 +1431,7 @@ class GuestSession extends _Session {
       _waiting &&
       seat != null &&
       transport.connected &&
-      (hostLeft || clock.now().difference(_lastHeard) >= takeOverAfter);
+      (hostLeft || steadyNow().difference(_lastHeard) >= takeOverAfter);
 
   @override
   void takeOver() {
@@ -1254,12 +1461,38 @@ class GuestSession extends _Session {
     notifyListeners();
   }
 
+  /// The game this phone gave to the host, until that one surely has it, and
+  /// whether this phone has the lower seat. The save of the app stays as long.
+  ({Map<String, dynamic> save, bool lower})? _given;
+
+  /// Longer than any message is on its way.
+  static const _sure = Duration(seconds: 10);
+
+  void _forgetGiven() {
+    if (_given == null) return;
+    _given = null;
+    onSave?.call(null);
+  }
+
+  /// Two hosts gave way to each other at the same moment, so nobody runs the
+  /// game. The lower seat takes it back. The other one hears that by itself.
+  bool _takeBack(Message m) {
+    final given = _given;
+    if (given == null || m['id'] != _host || m['host'] != id) return false;
+    if (!given.lower) return false;
+    final next = HostSession._again(this, given.save);
+    _release();
+    replacement = next;
+    notifyListeners();
+    return true;
+  }
+
   /// From now on [host] runs the game.
   void _follow(String host, int term) {
     _host = host;
     _term = term;
     _successor = null;
-    _followedAt = clock.now();
+    _followedAt = steadyNow();
     _run = 0;
     _revision = -1;
     _chatRun = _chatSeq = 0;
@@ -1284,18 +1517,28 @@ class GuestSession extends _Session {
     try {
       await transport.open(code);
     } catch (_) {
-      if (!_ended) _finish(SessionStatus.noConnection);
+      if (_ended) return;
+      status = SessionStatus.noConnection;
+      notifyListeners();
       return;
     }
     if (_ended) return;
     _startJoining();
   }
 
+  @override
+  void retry() {
+    if (!_ended && status == SessionStatus.noConnection) unawaited(connect());
+  }
+
+  /// Attempts to join without an answer.
+  int _tries = 0;
+
   void _startJoining() {
-    var tries = 0;
+    _tries = 0;
     _join();
     _joining = Timer.periodic(const Duration(seconds: 2), (_) {
-      if (++tries >= 10) {
+      if (++_tries >= 10) {
         // In case the host heard us but its answers were lost.
         _tell({'t': 'leave'});
         _finish(SessionStatus.roomNotFound);
@@ -1322,11 +1565,13 @@ class GuestSession extends _Session {
     final theirSeat = _seatOf[from];
     if (theirSeat == null) return false;
     final followed = _followedAt;
-    final follows = term > _term
-        ? _waiting || from == _successor
+    final follows = from == _successor
+        ? true
+        : term > _term
+        ? _waiting
         // Two friends took over at the same time. The lower seat counts.
         : followed != null &&
-              clock.now().difference(followed) < takeOverAfter &&
+              steadyNow().difference(followed) < takeOverAfter &&
               theirSeat < (hostSeat ?? 0);
     if (follows) _follow(from, term);
     return follows;
@@ -1335,6 +1580,9 @@ class GuestSession extends _Session {
   void _receive(Message m) {
     if (_ended) return;
     try {
+      if (_takeBack(m)) return;
+      // What a guest says is not for guests.
+      if (m['host'] is String) return;
       if (_fromHost(m)) _read(m);
     } on TypeError {
       return; // Not a message of this app.
@@ -1357,8 +1605,16 @@ class GuestSession extends _Session {
       case 'chats' when _revision >= 0:
         _heard();
         _readChat(m);
+      case 'wait' when m['to'] == id && _revision < 0:
+        _tries = 0;
+        if (status != SessionStatus.asking) {
+          status = SessionStatus.asking;
+          notifyListeners();
+        }
       case 'refused' when m['to'] == id:
         _finish(switch (m['why']) {
+          // Version 0.8.0 only knows that the room is full.
+          'full' when m['declined'] == true => SessionStatus.declined,
           'full' => SessionStatus.roomFull,
           'removed' => SessionStatus.removed,
           _ => SessionStatus.wrongVersion,
@@ -1375,7 +1631,11 @@ class GuestSession extends _Session {
   }
 
   void _heard() {
-    _lastHeard = clock.now();
+    _lastHeard = steadyNow();
+    if (_followedAt case final since?
+        when _given != null && _lastHeard.difference(since) > _sure) {
+      _forgetGiven();
+    }
     if (_waiting && !hostLeft) {
       _waiting = false;
       notifyListeners();
@@ -1427,7 +1687,7 @@ class GuestSession extends _Session {
     _joining?.cancel();
     _beat ??= Timer.periodic(heartbeat, (_) {
       _ping();
-      final silent = clock.now().difference(_lastHeard);
+      final silent = steadyNow().difference(_lastHeard);
       // The second time to offer [takeOver].
       if (silent > offlineAfter) {
         _waiting = true;
@@ -1440,7 +1700,7 @@ class GuestSession extends _Session {
     seats = chairs;
     _deadline = left == null
         ? null
-        : clock.now().add(Duration(milliseconds: left));
+        : steadyNow().add(Duration(milliseconds: left));
     _confirmed = confirmed;
     if (confirmed != null) {
       _showMoves();
@@ -1599,6 +1859,7 @@ class GuestSession extends _Session {
   Future<void> leave() async {
     if (_ended) return;
     _tell({'t': 'leave'});
+    _forgetGiven();
     await _stop();
   }
 
@@ -1701,6 +1962,18 @@ class Room extends GameSession {
   void moveSeat(int from, int to) => _now.moveSeat(from, to);
   @override
   void remove(int seat) => _now.remove(seat);
+  @override
+  List<JoinRequest> get requests => _now.requests;
+  @override
+  List<int> get freeSeats => _now.freeSeats;
+  @override
+  void answer(JoinRequest request, int? seat) => _now.answer(request, seat);
+  @override
+  void retry() => _now.retry();
+  @override
+  bool get canPlayAlone => _now.canPlayAlone;
+  @override
+  void playAlone() => _now.playAlone();
   @override
   Future<void> leave() => _now.leave();
 

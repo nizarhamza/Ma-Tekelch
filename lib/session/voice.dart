@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 
+import '../steady.dart';
 import 'session.dart' show GameSession, randomCode;
 import 'transport.dart';
 
@@ -183,7 +184,7 @@ class VoiceRoom extends ChangeNotifier {
 
   void _keepTime() => _timer ??= Timer.periodic(announceEvery, (_) {
     if (_micOn) _announce();
-    final now = clock.now();
+    final now = steadyNow();
     bool left(String device) =>
         _session.seats.isNotEmpty &&
         _session.seatOf(_names[device] ?? '') == null;
@@ -225,7 +226,7 @@ class VoiceRoom extends ChangeNotifier {
 
   void _want(_Talker t) {
     if (_muted || t.connected) return;
-    t.asked ??= clock.now();
+    t.asked ??= steadyNow();
     _send({'k': 'want', 'to': t.device, 'link': t.id});
   }
 
@@ -274,7 +275,7 @@ class VoiceRoom extends ChangeNotifier {
       t.seat = seat;
       notifyListeners();
     }
-    t.heard = clock.now();
+    t.heard = steadyNow();
     _want(t);
   }
 
@@ -377,7 +378,7 @@ class _Talker {
   int id;
   int? creating;
   int failures = 0;
-  DateTime heard = clock.now();
+  DateTime heard = steadyNow();
   DateTime? asked;
   VoicePeer? peer;
   String? answer;

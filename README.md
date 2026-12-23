@@ -77,6 +77,10 @@ command: the app then only offers the game against bots.
 The file is `build/app/outputs/flutter-apk/app-release.apk`. It is signed with a
 test key: fine for sharing with friends, but Google Play needs your own key.
 
+**Keep a copy of that key.** It is the file `.android/debug.keystore` in your user
+folder. Without it no installed app can be updated any more: everybody would have
+to remove the app, with its statistics, and install it again.
+
 ## Publish a new version
 
 The app looks at the latest GitHub release when it opens. On Wi-Fi it downloads a
@@ -120,6 +124,13 @@ This one plays a short game through your real Supabase project:
   round that was not over is dealt again, since no phone knows every hand. A host
   that comes back later joins as a guest, in its own seat. If every phone closes
   the app and the host does not come back, the game is lost.
+- A friend with a new phone, or who installed the app again, is a stranger to the
+  room. The host then sees "... wants to come in" and gives them their old seat,
+  with its points, or refuses.
+- A host without internet can try again, or go on with bots in place of the
+  friends. The friends cannot come back to that game.
+- Nothing is measured with the clock of the phone, so changing it does no harm
+  (`lib/steady.dart`).
 - When friends play together nobody waits forever. After 45 seconds a bot plays
   that turn, and after 10 seconds for somebody who missed the one before. The
   next round starts by itself after 30 seconds. There is no limit when playing
@@ -131,7 +142,9 @@ This one plays a short game through your real Supabase project:
 - On a slow connection a guest's move shows at once and is sent again until the
   host confirms it. If the host loses its own connection, guests keep their seats
   for a minute before bots play for them.
-- Every phone has its own keys for each room (`lib/session/secure.dart`).
+- Every phone has its own keys for each room (`lib/session/secure.dart`). They
+  come from a secret that is not part of the Android backup, so a new phone never
+  sits in the seat of the old one.
   Messages are signed, so nobody can speak for somebody else, and a hand is
   encrypted for the player who holds it. The host can remove a player, in the
   lobby or by tapping them at the table.
