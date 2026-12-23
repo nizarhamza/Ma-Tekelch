@@ -163,6 +163,7 @@ void main() {
     phone(tester);
     final s = myGame();
     await tester.pumpWidget(table(s, AppLanguage.french, pureBlack: true));
+    await loadLogo(tester);
     await dealt(tester);
     await shoot(tester, 'theme-black-choose');
     s.chooseMode(s.view!.modesLeft(0).first);
@@ -181,6 +182,7 @@ void main() {
     await tester.pumpWidget(
       table(s, AppLanguage.french, brightness: Brightness.light),
     );
+    await loadLogo(tester);
     // While the cards fly, their backs are large enough to see.
     await tester.pump(const Duration(milliseconds: 700));
     await shoot(tester, 'theme-light-deal');

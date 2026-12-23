@@ -30,6 +30,7 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
+    - assets/logo.png
     - assets/fonts/Figtree-OFL.txt
     - assets/fonts/SourceSerif4-OFL.txt
   fonts:

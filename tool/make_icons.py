@@ -40,6 +40,8 @@ def full_logo():
 
 if __name__ == "__main__":
     full_logo().save("logo/ma-tekelch.png")
+    # Only its shape counts: the app gives it the colour of the theme.
+    cards(560).save("assets/logo.png", optimize=True)
     res = "android/app/src/main/res"
     sizes = {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}
     for name, px in sizes.items():

@@ -66,6 +66,14 @@ Future<void> shoot(WidgetTester tester, String name) async {
   });
 }
 
+/// Pictures only load in real time. The first table must be on screen.
+Future<void> loadLogo(WidgetTester tester) => tester.runAsync(
+  () => precacheImage(
+    const AssetImage('assets/logo.png'),
+    tester.element(find.byType(GameScreen)),
+  ),
+);
+
 void phone(WidgetTester tester, {Size size = const Size(360, 720)}) {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;

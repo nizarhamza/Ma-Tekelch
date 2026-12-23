@@ -151,6 +151,8 @@ class _TableViewState extends State<TableView>
     final s = Strings.of(context);
     final tokens = context.tokens;
     final me = view.seat;
+    final playing =
+        view.phase == Phase.playing || view.phase == Phase.trickDone;
     // Rounds can follow faster than the middle fades from one to the next.
     final round = view.roundNumber;
     final attention =
@@ -204,48 +206,46 @@ class _TableViewState extends State<TableView>
                   ],
                 ),
                 Expanded(
-                  child: CustomPaint(
+                  child: Stack(
                     key: _middle,
-                    painter:
-                        view.phase == Phase.playing ||
-                            view.phase == Phase.trickDone
-                        ? _TableRing(context.colors.primary)
-                        : null,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        AnimatedSwitcher(
-                          duration: context.motion(220),
-                          child: switch (view.phase) {
-                            _ when _dealing => SizedBox.expand(
-                              key: ValueKey(('deal', round)),
-                            ),
-                            Phase.choosing when view.myChoice => _ModePicker(
-                              session,
-                              key: ValueKey(('pick', round)),
-                            ),
-                            Phase.choosing => _Waiting(
-                              view,
-                              key: ValueKey(('wait', round)),
-                            ),
-                            Phase.playing || Phase.trickDone => TrickArea(
-                              view,
-                              key: ValueKey(('trick', round)),
-                            ),
-                            Phase.roundDone || Phase.gameDone => ResultPanel(
-                              session,
-                              key: ValueKey(('result', round)),
-                              onHome: widget.onLeave,
-                            ),
-                          },
-                        ),
-                        if (session.transport != null)
-                          Align(
-                            alignment: Alignment.bottomCenter,
-                            child: ChatToast(session),
+                    fit: StackFit.expand,
+                    children: [
+                      AnimatedOpacity(
+                        opacity: playing ? 1 : 0,
+                        duration: context.motion(220),
+                        child: const _TableLogo(),
+                      ),
+                      AnimatedSwitcher(
+                        duration: context.motion(220),
+                        child: switch (view.phase) {
+                          _ when _dealing => SizedBox.expand(
+                            key: ValueKey(('deal', round)),
                           ),
-                      ],
-                    ),
+                          Phase.choosing when view.myChoice => _ModePicker(
+                            session,
+                            key: ValueKey(('pick', round)),
+                          ),
+                          Phase.choosing => _Waiting(
+                            view,
+                            key: ValueKey(('wait', round)),
+                          ),
+                          Phase.playing || Phase.trickDone => TrickArea(
+                            view,
+                            key: ValueKey(('trick', round)),
+                          ),
+                          Phase.roundDone || Phase.gameDone => ResultPanel(
+                            session,
+                            key: ValueKey(('result', round)),
+                            onHome: widget.onLeave,
+                          ),
+                        },
+                      ),
+                      if (session.transport != null)
+                        Align(
+                          alignment: Alignment.bottomCenter,
+                          child: ChatToast(session),
+                        ),
+                    ],
                   ),
                 ),
               ],
@@ -429,34 +429,23 @@ class _FlyingCards extends StatelessWidget {
   }
 }
 
-/// The gold ring of the home screen, inlaid in the table.
-class _TableRing extends CustomPainter {
-  const _TableRing(this.gold);
-  final Color gold;
+/// The logo of the app in the middle of the table, faint enough to play on.
+class _TableLogo extends StatelessWidget {
+  const _TableLogo();
 
   @override
-  void paint(Canvas canvas, Size size) {
-    final center = size.center(Offset.zero);
-    final radius = size.shortestSide * 0.48;
-    final paint = Paint()..style = PaintingStyle.stroke;
-    canvas
-      ..drawCircle(
-        center,
-        radius,
-        paint
-          ..strokeWidth = 1.2
-          ..color = gold.withValues(alpha: 0.28),
-      )
-      ..drawPath(
-        starPath(center, radius * 0.62),
-        paint
-          ..strokeWidth = 1
-          ..color = gold.withValues(alpha: 0.16),
-      );
-  }
-
-  @override
-  bool shouldRepaint(_TableRing old) => old.gold != gold;
+  Widget build(BuildContext context) => Center(
+    child: FractionallySizedBox(
+      widthFactor: 0.52,
+      heightFactor: 0.52,
+      child: Image.asset(
+        'assets/logo.png',
+        color: context.colors.primary.withValues(alpha: 0.32),
+        filterQuality: FilterQuality.medium,
+        excludeFromSemantics: true,
+      ),
+    ),
+  );
 }
 
 class _Header extends StatelessWidget {
