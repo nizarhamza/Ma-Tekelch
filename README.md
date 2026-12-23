@@ -114,7 +114,16 @@ This one plays a short game through your real Supabase project:
 ## How online play works
 
 - The phone that creates the room runs the game. The others send their moves to
-  it. If that phone closes the app, the game waits until it resumes.
+  it. If that phone closes the app, the game waits until it resumes. After 45
+  seconds, or at once when the host leaves on purpose, any friend can tap
+  "Continue the game": their phone runs it from then on. The scores stay, and a
+  round that was not over is dealt again, since no phone knows every hand. A host
+  that comes back later joins as a guest, in its own seat. If every phone closes
+  the app and the host does not come back, the game is lost.
+- When friends play together nobody waits forever. After 45 seconds a bot plays
+  that turn, and after 10 seconds for somebody who missed the one before. The
+  next round starts by itself after 30 seconds. There is no limit when playing
+  alone.
 - Before the start, the host drags the players into the order of play. After the
   last round, "Play again" brings everybody back to the same room.
 - Moves are checked by that phone, so nobody can play an illegal card. It also
@@ -122,15 +131,22 @@ This one plays a short game through your real Supabase project:
 - On a slow connection a guest's move shows at once and is sent again until the
   host confirms it. If the host loses its own connection, guests keep their seats
   for a minute before bots play for them.
-- The app only shows a player their own hand. Hands do travel over the shared
-  room channel, though, so somebody who modifies the app could read them. Good
-  enough between friends, not for games with money or public rankings.
+- Every phone has its own keys for each room (`lib/session/secure.dart`).
+  Messages are signed, so nobody can speak for somebody else, and a hand is
+  encrypted for the player who holds it. The host can remove a player, in the
+  lobby or by tapping them at the table.
+- Not protected: who knows the code of a room can enter it while a seat is free,
+  and read the table and the messages. The phone that runs the game knows every
+  hand. Good enough between friends, not for games with money or public rankings.
+- Signing began with protocol version 2. Phones with an older version are told to
+  update.
 
 ## Where things are
 
 - `lib/game`: rules, scoring and bots
 - `lib/sound.dart`: what is heard, and when it must be silent
 - `lib/session`: offline and online games, bots filling in, reconnection
+- `lib/session/secure.dart`: signatures, and what only one player may read
 - `lib/session/voice.dart`: who talks and who listens. `voice_webrtc.dart` carries
   the sound.
 - `lib/stats.dart`: finished games and the figures computed from them. They stay

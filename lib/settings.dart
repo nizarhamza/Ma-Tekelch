@@ -26,19 +26,19 @@ class Settings extends ChangeNotifier {
       lastCode = _prefs.getString('lastCode') ?? '',
       owner = _prefs.getString('owner'),
       erasedAt = _prefs.getInt('erasedAt') ?? 0 {
-    var id = _prefs.getString('deviceId');
-    if (id == null) {
-      id = randomCode(20);
-      _prefs.setString('deviceId', id);
+    var key = _prefs.getString('deviceKey');
+    if (key == null) {
+      key = randomCode(52);
+      _prefs
+        ..setString('deviceKey', key)
+        // Older versions showed this one to everybody in the room.
+        ..remove('deviceId');
     }
-    deviceId = id;
+    deviceKey = key;
     final saved = _prefs.getString('game');
     if (saved != null) {
-      try {
-        savedGame = jsonDecode(saved) as Map<String, dynamic>;
-      } on FormatException {
-        _prefs.remove('game');
-      }
+      savedGame = HostSession.readSave(saved);
+      if (savedGame == null) _prefs.remove('game');
     }
     final games = _prefs.getString('games');
     if (games != null) {
@@ -77,8 +77,8 @@ class Settings extends ChangeNotifier {
   /// When the statistics were last erased, in milliseconds.
   int erasedAt;
 
-  /// Lets a guest get the same seat back after a disconnection.
-  late final String deviceId;
+  /// Secret. Lets a player get the same seat back, and nobody else.
+  late final String deviceKey;
   Map<String, dynamic>? savedGame;
   List<GameRecord> _games = const [];
 

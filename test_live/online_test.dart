@@ -3,11 +3,21 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase/supabase.dart';
 import 'package:yakel/game/engine.dart';
+import 'package:yakel/session/secure.dart';
 import 'package:yakel/session/session.dart';
 import 'package:yakel/session/transport.dart';
 
 /// Joins a room opened in the real app instead of opening one here.
 const roomToJoin = String.fromEnvironment('ROOM');
+
+/// As the app does it, for a phone that was never here before.
+Future<(RoomTransport, String)> enter(
+  SupabaseClient client,
+  String code,
+) async {
+  final key = await RoomKey.of(randomCode(52), code);
+  return (SecureTransport(SupabaseTransport(client), key), key.id);
+}
 
 SupabaseClient client() => SupabaseClient(OnlineConfig.url, OnlineConfig.key);
 
@@ -37,15 +47,17 @@ Future<void> until(
 
 void main() {
   test(
-    'three rounds with two guests',
+    'three rounds with two guests, then one of them goes on as the host',
     () async {
       expect(OnlineConfig.isReady, isTrue, reason: 'supabase.json is empty');
       final clients = [client(), client(), client()];
       final code = randomCode();
+      final (wire, id) = await enter(clients[0], code);
       final host = HostSession.online(
         name: 'Host',
         code: code,
-        transport: SupabaseTransport(clients[0]),
+        id: id,
+        transport: wire,
         pace: const Pace(
           choose: Duration(milliseconds: 150),
           reveal: Duration.zero,
@@ -56,17 +68,19 @@ void main() {
       );
       await host.connect();
       expect(host.status, SessionStatus.lobby);
-      final guests = [
-        for (var i = 1; i < 3; i++)
-          GuestSession(
-            code: code,
-            name: 'Guest $i',
-            id: randomCode(20),
-            transport: SupabaseTransport(clients[i]),
-          ),
-      ];
-      for (final g in guests) {
-        await g.connect();
+      final guests = <Room>[];
+      for (var i = 1; i < 3; i++) {
+        final (wire, id) = await enter(clients[i], code);
+        final guest = GuestSession(
+          code: code,
+          name: 'Guest $i',
+          id: id,
+          transport: wire,
+          pace: host.pace,
+          think: quickMove,
+        );
+        guests.add(Room(guest));
+        await guest.connect();
       }
       await until(
         () => guests.every((g) => g.status == SessionStatus.lobby),
@@ -90,9 +104,23 @@ void main() {
       }
       await host.leave();
       await until(
-        () => guests.every((g) => g.status == SessionStatus.hostGone),
+        () => guests.every((g) => g.canTakeOver),
         'guests told that the host left',
       );
+      guests.last.takeOver();
+      await until(
+        () {
+          if (guests.last.view!.history.length < 4) guests.forEach(autoPlay);
+          return guests.every((g) => g.view!.history.length == 4);
+        },
+        'a round without the first host',
+        seconds: 60,
+      );
+      expect(guests.map((g) => g.isHost), [false, true]);
+      expect(guests.first.view!.liveScores, guests.last.view!.liveScores);
+      for (final g in guests) {
+        g.dispose();
+      }
       for (final c in clients) {
         await c.dispose();
       }
@@ -105,16 +133,18 @@ void main() {
     'joins a room opened in the app',
     () async {
       final c = client();
-      final guest = GuestSession(
+      final (wire, id) = await enter(c, roomToJoin);
+      final joined = GuestSession(
         code: roomToJoin,
         name: 'Sami',
-        id: randomCode(20),
-        transport: SupabaseTransport(c),
+        id: id,
+        transport: wire,
       );
-      await guest.connect();
-      await until(() => guest.status == SessionStatus.lobby, 'the lobby');
+      final guest = Room(joined);
+      await joined.connect();
+      await until(() => guest.seat != null, 'a seat');
       // ignore: avoid_print
-      print('in the lobby');
+      print('in the room');
       await until(() => guest.view != null, 'the start', seconds: 60);
       final watch = Stopwatch()..start();
       var played = 0;
@@ -122,8 +152,14 @@ void main() {
         final v = guest.view;
         if (v != null) played = 8 - v.handCounts[v.seat];
       });
-      while (watch.elapsed.inSeconds < 35) {
-        autoPlay(guest);
+      while (watch.elapsed.inSeconds <
+          const int.fromEnvironment('FOR', defaultValue: 35)) {
+        if (!const bool.fromEnvironment('IDLE')) autoPlay(guest);
+        if (guest.canTakeOver) {
+          // ignore: avoid_print
+          print('goes on without the host after ${watch.elapsed.inSeconds} s');
+          guest.takeOver();
+        }
         await Future<void>.delayed(const Duration(milliseconds: 500));
       }
       // ignore: avoid_print
@@ -132,6 +168,6 @@ void main() {
       await c.dispose();
     },
     skip: roomToJoin == '',
-    timeout: const Timeout(Duration(minutes: 3)),
+    timeout: const Timeout(Duration(minutes: 6)),
   );
 }

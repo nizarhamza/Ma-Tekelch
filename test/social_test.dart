@@ -108,7 +108,7 @@ void main() {
   }
 
   VoiceRoom voiceOf(GameSession s, FakeEngine engine) {
-    final v = VoiceRoom(s.transport!, engine, () => s.seat);
+    final v = VoiceRoom(s, engine);
     voices.add(v);
     return v;
   }
@@ -245,6 +245,50 @@ void main() {
   });
 
   group('voice', () {
+    test(
+      'who is sent away hears nothing more, and a stranger nothing at all',
+      () => run(() {
+        final h = host();
+        wait(1);
+        final a = guest('a');
+        wait(3);
+        final mic = FakeEngine();
+        final vh = voiceOf(h, mic), va = voiceOf(a, FakeEngine());
+        unawaited(vh.toggleMic());
+        wait(5);
+        expect(va.talking, {0});
+        expect(mic.alive, 1);
+
+        final rogue = HubTransport(hub);
+        final offers = <Map<String, dynamic>>[];
+        String? talker;
+        rogue.messages.listen((m) {
+          if (m['k'] == 'on') talker = m['from'] as String;
+          if (m['k'] == 'offer') offers.add(m);
+        });
+        unawaited(rogue.open('ABCDE'));
+        wait(4);
+        rogue.send({
+          't': 'voice',
+          'id': 'nobody',
+          'from': 'x',
+          'k': 'want',
+          'to': talker,
+          'link': 1 << 50,
+        });
+        wait(4);
+        expect(talker, isNotNull);
+        expect(offers, isEmpty);
+        expect(mic.alive, 1);
+
+        h.remove(1);
+        wait(8);
+        expect(a.status, SessionStatus.removed);
+        expect(vh.micOn, isTrue);
+        expect(mic.alive, 0);
+      }),
+    );
+
     test(
       'an open mic is heard by everybody, and closing it ends all',
       () => run(() {

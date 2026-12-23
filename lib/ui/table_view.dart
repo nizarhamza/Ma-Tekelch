@@ -247,6 +247,7 @@ class _TableViewState extends State<TableView> with TickerProviderStateMixin {
 
   String _status(Strings s) {
     if (session.reconnecting) return s.reconnecting;
+    if (session.hostLeft) return s.hostLeft;
     if (session.waitingForHost) return s.waitingHost;
     if (_dealing) return s.dealing;
     if (_hint != null) return _hint!;
@@ -407,6 +408,27 @@ class _TableViewState extends State<TableView> with TickerProviderStateMixin {
             ),
           ),
         ),
+        if (session.canTakeOver)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppTokens.base,
+              AppTokens.sm,
+              AppTokens.base,
+              0,
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    view.phase == Phase.roundDone ? '' : s.goOnHint,
+                    style: context.text.bodyMedium,
+                  ),
+                ),
+                const SizedBox(width: AppTokens.md),
+                FilledButton(onPressed: session.takeOver, child: Text(s.goOn)),
+              ],
+            ),
+          ),
         Padding(
           padding: const EdgeInsets.fromLTRB(
             AppTokens.base,
@@ -431,6 +453,7 @@ class _TableViewState extends State<TableView> with TickerProviderStateMixin {
                   ),
                 ),
               ),
+              Countdown(session, builder: _timeLeft),
               if (session.transport != null) ...[
                 if (widget.voice case final voice?) MicButton(voice),
                 ChatButton(session, voice: widget.voice),
@@ -490,6 +513,43 @@ class _TableViewState extends State<TableView> with TickerProviderStateMixin {
             ),
           ),
       ],
+    );
+  }
+
+  /// Below this many seconds, everybody sees how long a player still has.
+  static const _hurry = 15;
+
+  /// The moment this player was last told to hurry.
+  int? _hurried;
+
+  Widget _timeLeft(BuildContext context, int? seconds) {
+    final waiting = view.phase == Phase.choosing || view.phase == Phase.playing;
+    if (seconds == null || seconds > _hurry || !waiting || _dealing) {
+      return const SizedBox.shrink();
+    }
+    final mine = view.myTurn || view.myChoice;
+    if (mine && _hurried != view.step) {
+      _hurried = view.step;
+      HapticFeedback.heavyImpact();
+      _sounds?.play(Sound.turn);
+    }
+    final color = mine ? context.colors.error : context.colors.onSurfaceVariant;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: AppTokens.sm),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.timer_outlined, size: 18, color: color),
+          const SizedBox(width: AppTokens.xs),
+          Text(
+            Strings.of(context).seconds(seconds),
+            style: context.text.titleMedium!.copyWith(
+              color: color,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -930,7 +990,7 @@ class PlayerBadge extends StatelessWidget {
         (view.phase == Phase.playing && view.turn == seat) ||
         (view.phase == Phase.choosing && view.chooser == seat);
     final colors = context.colors;
-    return AnimatedContainer(
+    final badge = AnimatedContainer(
       duration: context.motion(180),
       padding: const EdgeInsets.all(AppTokens.sm),
       decoration: BoxDecoration(
@@ -984,6 +1044,22 @@ class PlayerBadge extends StatelessWidget {
             const SizedBox(height: AppTokens.xs),
             FittedBox(fit: BoxFit.scaleDown, child: _Points(view, seat)),
           ],
+        ),
+      ),
+    );
+    if (!mayRemove(session, seat)) return badge;
+    return Tooltip(
+      message: s.remove(player.name),
+      excludeFromSemantics: true,
+      child: MergeSemantics(
+        child: Semantics(
+          button: true,
+          onTapHint: s.remove(player.name),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => removePlayer(context, session, seat),
+            child: badge,
+          ),
         ),
       ),
     );

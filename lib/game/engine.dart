@@ -56,7 +56,61 @@ class GameEngine {
           RoundResult.fromJson((r as Map).cast<String, dynamic>()),
       ];
 
+  /// Goes on from what a player saw, when the phone that ran the game is gone.
+  /// Nobody knows every hand then, so a round that was not over is dealt again.
+  GameEngine.continuing(GameView view, {Random? random})
+    : _random = random ?? Random.secure() {
+    _deal();
+    history = List.of(view.history);
+    chooser = view.chooser;
+    turn = chooser;
+    if (view.phase == Phase.roundDone || view.phase == Phase.gameDone) {
+      phase = view.phase;
+      mode = view.mode;
+      roundPoints = List.of(view.roundPoints);
+      // Nobody holds a card until the next round. Who ate which no longer
+      // matters.
+      eaten[chooser] = PlayingCard.deck();
+      hands = [for (var s = 0; s < 4; s++) <PlayingCard>[]];
+    }
+  }
+
   static const totalRounds = 20;
+
+  /// Whether this can be a real game. A stored one may be damaged, or come from
+  /// a version of the app that wrote it in another way.
+  bool get isSound {
+    bool seat(int s) => s >= 0 && s < 4;
+    final done = phase == Phase.roundDone;
+    final cards = [
+      for (final h in hands) ...h,
+      for (final e in eaten) ...e,
+      for (final p in trick) p.card,
+    ];
+    return hands.length == 4 &&
+        eaten.length == 4 &&
+        seat(chooser) &&
+        seat(turn) &&
+        cards.length == 32 &&
+        cards.toSet().length == 32 &&
+        roundPoints.length == 4 &&
+        trick.every((p) => seat(p.seat)) &&
+        pastTricks.length <= 8 &&
+        pastTricks.every(
+          (t) => t.length == 4 && t.every((p) => seat(p.seat)),
+        ) &&
+        history.length < totalRounds &&
+        history.every((r) => seat(r.chooser) && r.points.length == 4) &&
+        (done ? history.isNotEmpty : modesLeft(chooser).isNotEmpty) &&
+        (mode == null) == (phase == Phase.choosing) &&
+        switch (phase) {
+          Phase.choosing => trick.isEmpty && hands.every((h) => h.length == 8),
+          Phase.playing => trick.length < 4 && hands[turn].isNotEmpty,
+          Phase.trickDone => trick.length == 4,
+          Phase.roundDone => trick.isEmpty,
+          Phase.gameDone => false,
+        };
+  }
 
   final Random _random;
 

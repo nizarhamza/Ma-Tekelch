@@ -5,6 +5,7 @@ import '../game/engine.dart';
 import '../session/session.dart';
 import 'card_widgets.dart';
 import 'mode_icon.dart';
+import 'room_tools.dart';
 import 'strings.dart';
 import 'table_view.dart';
 import 'theme.dart';
@@ -121,17 +122,34 @@ class ResultPanel extends StatelessWidget {
                   ),
                 const SizedBox(height: AppTokens.sm),
                 OutlinedButton(onPressed: onHome, child: Text(s.home)),
-              ] else if (session.isHost)
-                FilledButton(
-                  onPressed: session.nextRound,
-                  child: Text(s.nextRound),
-                )
-              else
-                Text(
-                  s.waitingNext,
-                  textAlign: TextAlign.center,
-                  style: context.text.bodyMedium,
+              ] else ...[
+                if (session.isHost)
+                  FilledButton(
+                    onPressed: session.nextRound,
+                    child: Text(s.nextRound),
+                  ),
+                Countdown(
+                  session,
+                  builder: (context, seconds) => seconds == null
+                      ? session.isHost
+                            ? const SizedBox.shrink()
+                            : Text(
+                                s.waitingNext,
+                                textAlign: TextAlign.center,
+                                style: context.text.bodyMedium,
+                              )
+                      : Padding(
+                          padding: EdgeInsets.only(
+                            top: session.isHost ? AppTokens.sm : 0,
+                          ),
+                          child: Text(
+                            s.nextIn(seconds),
+                            textAlign: TextAlign.center,
+                            style: context.text.bodyMedium,
+                          ),
+                        ),
                 ),
+              ],
             ],
           ),
         ),

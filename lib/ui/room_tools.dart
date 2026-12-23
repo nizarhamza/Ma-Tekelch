@@ -520,3 +520,79 @@ class _ChatToastState extends State<ChatToast> {
     ),
   );
 }
+
+/// Whether this player may send the one in [seat] away.
+bool mayRemove(GameSession session, int seat) =>
+    session.isHost &&
+    session.transport != null &&
+    seat != session.seat &&
+    session.seats[seat].kind == SeatKind.human;
+
+/// Asks first, since it cannot be taken back.
+Future<void> removePlayer(
+  BuildContext context,
+  GameSession session,
+  int seat,
+) async {
+  final s = Strings.of(context);
+  final player = session.seats[seat], id = player.id;
+  final sure = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(s.removeTitle(player.name)),
+      content: Text(s.removeBody),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: Text(s.cancel),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, true),
+          child: Text(s.removeButton),
+        ),
+      ],
+    ),
+  );
+  // The players may sit in another order by now.
+  final now = session.seats.indexWhere((x) => x.id == id);
+  if (sure == true && id != null && now >= 0 && mayRemove(session, now)) {
+    session.remove(now);
+  }
+}
+
+/// Builds with the seconds that are left, or null when there is no limit.
+class Countdown extends StatefulWidget {
+  const Countdown(this.session, {super.key, required this.builder});
+  final GameSession session;
+  final Widget Function(BuildContext context, int? seconds) builder;
+
+  @override
+  State<Countdown> createState() => _CountdownState();
+}
+
+class _CountdownState extends State<Countdown> {
+  Timer? _tick;
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final left = widget.session.timeLeft;
+    _tick?.cancel();
+    if (left != null && left > Duration.zero) {
+      // Again when the number changes.
+      final part = left.inMilliseconds % 1000;
+      _tick = Timer(Duration(milliseconds: part == 0 ? 1000 : part), () {
+        if (mounted) setState(() {});
+      });
+    }
+    return widget.builder(
+      context,
+      left == null ? null : (left.inMilliseconds / 1000).ceil(),
+    );
+  }
+}

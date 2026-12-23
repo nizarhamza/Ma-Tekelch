@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 
-import 'session.dart' show randomCode;
+import 'session.dart' show GameSession, randomCode;
 import 'transport.dart';
 
 /// One sound connection in one direction, from an open mic to a listener.
@@ -34,7 +34,7 @@ abstract class VoiceEngine {
 /// (want), the talker describes the connection (offer), the listener agrees
 /// (answer).
 class VoiceRoom extends ChangeNotifier {
-  VoiceRoom(this._transport, this._engine, this._seat) {
+  VoiceRoom(this._session, this._engine) : _transport = _session.transport! {
     _incoming = _transport.messages.listen(_receive);
   }
 
@@ -44,12 +44,15 @@ class VoiceRoom extends ChangeNotifier {
 
   final RoomTransport _transport;
   final VoiceEngine _engine;
-  final int? Function() _seat;
+  final GameSession _session;
   final _me = randomCode(10);
   late final StreamSubscription<Message> _incoming;
   Timer? _timer;
   bool _closed = false;
   int _lastId = clock.now().millisecondsSinceEpoch;
+
+  /// The public name behind each connection that was heard of.
+  final _names = <String, String>{};
 
   final _talkers = <String, _Talker>{};
   final _listeners = <String, _Listener>{};
@@ -69,7 +72,7 @@ class VoiceRoom extends ChangeNotifier {
   /// Seats whose microphone is open.
   Set<int> get talking => {
     for (final t in _talkers.values) t.seat,
-    if (_micOn) ?_seat(),
+    if (_micOn) ?_session.seat,
   };
 
   /// Seats whose sound does not get through, even after several attempts.
@@ -147,9 +150,23 @@ class VoiceRoom extends ChangeNotifier {
     super.dispose();
   }
 
-  void _send(Message m) => _transport.send({'t': 'voice', 'from': _me, ...m});
+  void _send(Message m) =>
+      _transport.send({'t': 'voice', 'id': _session.id, 'from': _me, ...m});
 
-  void _announce() => _send({'k': 'on', 'seat': _seat()});
+  /// The description of a connection holds the address of this phone, so only
+  /// the one it is for can read it.
+  void _describe(String kind, String to, int id, String? sdp) {
+    final name = _names[to];
+    if (name == null) return;
+    _send({
+      'k': kind,
+      'to': to,
+      'link': id,
+      'private': {name: sdp},
+    });
+  }
+
+  void _announce() => _send({'k': 'on'});
 
   /// The host moved this player to another seat.
   void seatChanged() {
@@ -167,10 +184,17 @@ class VoiceRoom extends ChangeNotifier {
   void _keepTime() => _timer ??= Timer.periodic(announceEvery, (_) {
     if (_micOn) _announce();
     final now = clock.now();
+    bool left(String device) =>
+        _session.seats.isNotEmpty &&
+        _session.seatOf(_names[device] ?? '') == null;
     final gone = [
       for (final MapEntry(:key, value: t) in _talkers.entries)
-        if (now.difference(t.heard) > _forgetAfter) key,
+        if (now.difference(t.heard) > _forgetAfter || left(key)) key,
     ];
+    // Somebody who left, or was sent away, must not go on listening.
+    for (final key in [..._listeners.keys.where(left)]) {
+      _drop(_listeners.remove(key)?.peer);
+    }
     for (final key in gone) {
       _drop(_talkers.remove(key)?.peer);
     }
@@ -202,15 +226,22 @@ class VoiceRoom extends ChangeNotifier {
   void _want(_Talker t) {
     if (_muted || t.connected) return;
     t.asked ??= clock.now();
-    _send({'k': 'want', 'to': t.device, 'id': t.id});
+    _send({'k': 'want', 'to': t.device, 'link': t.id});
   }
 
   void _receive(Message m) {
     if (_closed || m['t'] != 'voice') return;
     final from = m['from'];
-    if (from is! String) return;
+    final name = m['id'];
+    if (from is! String || name is! String) return;
+    // Only who plays here is heard, and can listen. Nobody can use the
+    // connection of somebody else.
+    final seat = _session.seatOf(name);
+    if (seat == null || (_names[from] ?? name) != name) return;
+    if (_names.length > 50) _names.clear();
+    _names[from] = name;
     if (m['k'] == 'on') {
-      _heardTalker(from, m['seat']);
+      _heardTalker(from, seat);
       return;
     }
     if (m['k'] == 'off') {
@@ -219,9 +250,9 @@ class VoiceRoom extends ChangeNotifier {
       if (t != null) notifyListeners();
       return;
     }
-    final id = m['id'];
+    final id = m['link'], private = m['private'];
     if (m['to'] != _me || id is! int) return;
-    final sdp = m['sdp'];
+    final sdp = private is Map ? private[_session.id] : null;
     switch (m['k']) {
       case 'want' when _micOn:
         unawaited(_offerTo(from, id));
@@ -232,8 +263,7 @@ class VoiceRoom extends ChangeNotifier {
     }
   }
 
-  void _heardTalker(String from, Object? seat) {
-    if (seat is! int || seat < 0 || seat > 3) return;
+  void _heardTalker(String from, int seat) {
     var t = _talkers[from];
     if (t == null) {
       if (_talkers.length >= 6) return;
@@ -253,7 +283,7 @@ class VoiceRoom extends ChangeNotifier {
     if (known != null && known.id >= id) {
       // Asked again: the offer may have been lost.
       if (known.id == id && known.offer != null && !known.accepted) {
-        _send({'k': 'offer', 'to': to, 'id': id, 'sdp': known.offer});
+        _describe('offer', to, id, known.offer);
       }
       return;
     }
@@ -273,7 +303,7 @@ class VoiceRoom extends ChangeNotifier {
       };
       l.offer = await peer.offer();
       if (current()) {
-        _send({'k': 'offer', 'to': to, 'id': id, 'sdp': l.offer});
+        _describe('offer', to, id, l.offer);
       }
     } catch (_) {
       if (current()) _listeners.remove(to);
@@ -286,7 +316,7 @@ class VoiceRoom extends ChangeNotifier {
     if (t == null || t.id != id || _muted) return;
     if (t.peer != null || t.creating == id) {
       if (t.answer != null && !t.connected) {
-        _send({'k': 'answer', 'to': from, 'id': id, 'sdp': t.answer});
+        _describe('answer', from, id, t.answer);
       }
       return;
     }
@@ -313,7 +343,7 @@ class VoiceRoom extends ChangeNotifier {
       final answer = await peer.answer(offer);
       if (!current()) return;
       t.answer = answer;
-      _send({'k': 'answer', 'to': from, 'id': id, 'sdp': answer});
+      _describe('answer', from, id, answer);
     } catch (_) {
       if (current()) {
         t.failures++;

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:clock/clock.dart';
@@ -11,7 +12,10 @@ import '../game/engine.dart';
 import 'transport.dart';
 
 /// Increase when the messages change, so mismatched app versions say so.
-const protocolVersion = 1;
+const protocolVersion = 2;
+
+/// Of a stored game. Increase when an older app could not read it.
+const saveVersion = 2;
 
 const heartbeat = Duration(seconds: 8);
 const offlineAfter = Duration(seconds: 20);
@@ -22,6 +26,18 @@ const resendAfter = Duration(seconds: 2);
 /// How long the host, when its own connection is lost, keeps the seats of the
 /// guests free before bots play for them.
 const hostOutage = Duration(seconds: 60);
+
+/// Without the host for this long, a friend may continue the game.
+const takeOverAfter = Duration(seconds: 45);
+
+/// When friends play together, a bot plays for somebody who takes longer.
+const turnLimit = Duration(seconds: 45);
+
+/// The same for somebody who already let the time run out.
+const absentLimit = Duration(seconds: 10);
+
+/// The next round starts by itself after this.
+const roundLimit = Duration(seconds: 30);
 
 enum SeatKind { open, human, bot }
 
@@ -63,6 +79,9 @@ enum SessionStatus {
   wrongVersion,
   noConnection,
   hostGone,
+
+  /// The host does not want this player in the room.
+  removed,
   closed,
 }
 
@@ -102,15 +121,22 @@ String cleanChat(String raw) => raw
 
 /// What the screens talk to, whether the game runs here or on another phone.
 abstract class GameSession extends ChangeNotifier {
-  SessionStatus status = SessionStatus.connecting;
-  List<Seat> seats = [];
-  GameView? view;
+  SessionStatus get status;
+  List<Seat> get seats;
+  GameView? get view;
 
   /// Oldest first.
   List<ChatMessage> get chat;
 
   /// This player's seat, null before the host gave one.
   int? get seat;
+
+  /// The seat of the player whose phone runs the game.
+  int? get hostSeat;
+
+  /// Where the player with this private or public [id] sits, or null for
+  /// somebody who does not play here.
+  int? seatOf(String id);
 
   /// The connection to the room, null when playing alone.
   RoomTransport? get transport;
@@ -121,11 +147,28 @@ abstract class GameSession extends ChangeNotifier {
   String? get code;
   bool get isHost;
 
+  /// The public name of this phone in the room.
+  String get id;
+
   /// True while the host cannot be heard. The game continues when it returns.
   bool get waitingForHost => false;
 
   /// True while this phone has no connection of its own.
   bool get reconnecting => false;
+
+  /// The host said goodbye, and will not come back.
+  bool get hostLeft => false;
+
+  /// True when this player may go on without the host. See [takeOver].
+  bool get canTakeOver => false;
+
+  /// Runs the game on this phone from now on. The scores stay, and a round that
+  /// was not over is dealt again.
+  void takeOver() {}
+
+  /// How long the one whose turn it is still has before a bot plays for them,
+  /// or the next round starts. Null when there is no limit.
+  Duration? get timeLeft;
 
   void chooseMode(GameMode mode);
   void playCard(PlayingCard card);
@@ -139,8 +182,45 @@ abstract class GameSession extends ChangeNotifier {
   /// when playing alone. Only the host can do this.
   void playAgain();
 
-  /// Leaves for good. The seat goes to a bot, or the room closes for the host.
+  /// For the host in the lobby. Bots take every seat nobody joined.
+  void start() {}
+
+  /// Before the start, the host decides who sits where.
+  void moveSeat(int from, int to) {}
+
+  /// The host sends the guest in [seat] away, who cannot come back.
+  void remove(int seat) {}
+
+  /// Leaves for good. The seat goes to a bot.
   Future<void> leave();
+
+  /// What this session has become, when another phone runs the game from now
+  /// on. This one has ended then. See [Room].
+  GameSession? get replacement => null;
+}
+
+/// A session that keeps its own state.
+abstract class _Session extends GameSession {
+  @override
+  SessionStatus status = SessionStatus.connecting;
+  @override
+  List<Seat> seats = [];
+  @override
+  GameView? view;
+  @override
+  GameSession? replacement;
+
+  DateTime? _deadline;
+
+  @override
+  Duration? get timeLeft {
+    final left = _deadline?.difference(clock.now());
+    return left == null || left.isNegative
+        ? _deadline == null
+              ? null
+              : Duration.zero
+        : left;
+  }
 }
 
 typedef BotMove = Future<int> Function(GameView view);
@@ -216,14 +296,15 @@ String pickBotName(Iterable<String> taken) {
 }
 
 /// Runs the game on this phone, alone with bots or for an online room.
-class HostSession extends GameSession {
+class HostSession extends _Session {
   HostSession._({
     required this.code,
     required this.transport,
     required this.pace,
     required this.think,
     required this.onSave,
-  });
+    String? id,
+  }) : id = id ?? randomCode(20);
 
   /// This phone against three bots.
   factory HostSession.offline({
@@ -255,11 +336,13 @@ class HostSession extends GameSession {
     required String name,
     required String code,
     required RoomTransport transport,
+    String? id,
     Pace pace = const Pace(),
     BotMove think = backgroundBotMove,
     void Function(Map<String, dynamic>?)? onSave,
   }) {
     final s = HostSession._(
+      id: id,
       code: code,
       transport: transport,
       pace: pace,
@@ -277,11 +360,14 @@ class HostSession extends GameSession {
   factory HostSession.resume(
     Map<String, dynamic> saved, {
     RoomTransport? transport,
+    String? id,
     Pace pace = const Pace(),
     BotMove think = backgroundBotMove,
     void Function(Map<String, dynamic>?)? onSave,
   }) {
     final s = HostSession._(
+      // The guests know this phone by it.
+      id: id ?? saved['id'] as String?,
       code: saved['code'] as String?,
       transport: transport,
       pace: pace,
@@ -292,11 +378,18 @@ class HostSession extends GameSession {
       for (final j in saved['seats'] as List)
         Seat.fromJson((j as Map).cast<String, dynamic>()),
     ];
-    // Guests are away until they answer again.
-    for (final seat in s.seats) {
-      if (seat.id != null) seat.online = false;
+    final version = saved['v'] as int? ?? 1;
+    for (final (i, seat) in s.seats.indexed) {
+      if (seat.id == null) continue;
+      // Guests are away until they answer again. With an older version of the
+      // app they had another id, and cannot return to this seat.
+      seat.online = false;
+      if (version < 2) s.seats[i] = Seat(SeatKind.bot, seat.name);
     }
     s._revision = (saved['revision'] as int) + 1;
+    s._run = (saved['run'] as int? ?? 0) + 1;
+    s._term = saved['term'] as int? ?? 0;
+    s._banned.addAll((saved['banned'] as List? ?? const []).cast<String>());
     s._engine = GameEngine.fromJson(
       (saved['engine'] as Map).cast<String, dynamic>(),
     );
@@ -305,6 +398,61 @@ class HostSession extends GameSession {
       s._changed();
     }
     return s;
+  }
+
+  /// Goes on with the game of a host that is gone. [seats] are those that
+  /// host described, with the ids of the guests.
+  factory HostSession._continuing({
+    required GuestSession from,
+    required List<Seat> seats,
+  }) {
+    final s = HostSession._(
+      id: from.id,
+      code: from.code,
+      transport: from.transport,
+      pace: from.pace,
+      think: from.think,
+      onSave: from.onSave,
+    );
+    s
+      ..seats = seats
+      .._before = from._host
+      .._term = from._term + 1;
+    if (from._confirmed case final table?) {
+      s
+        .._engine = GameEngine.continuing(table)
+        ..status = SessionStatus.playing;
+    } else {
+      s.status = SessionStatus.lobby;
+    }
+    s._listen();
+    s._changed();
+    return s;
+  }
+
+  /// The game stored as [text], or null when it cannot be continued.
+  static Map<String, dynamic>? readSave(String text) {
+    try {
+      final saved = (jsonDecode(text) as Map).cast<String, dynamic>();
+      if ((saved['v'] as int? ?? 1) > saveVersion) return null;
+      if (saved['code'] is! String?) return null;
+      final seats = [
+        for (final j in saved['seats'] as List)
+          Seat.fromJson((j as Map).cast<String, dynamic>()),
+      ];
+      final engine = GameEngine.fromJson(
+        (saved['engine'] as Map).cast<String, dynamic>(),
+      );
+      if (seats.length != 4 || _hostSeat(seats) < 0 || !engine.isSound) {
+        return null;
+      }
+      // Reads everything else, without starting anything.
+      HostSession.resume(saved, transport: const _NoTransport()).dispose();
+      return saved;
+    } catch (_) {
+      // Whatever is wrong with it, the app must open.
+      return null;
+    }
   }
 
   /// The host is the only person without an id.
@@ -331,7 +479,38 @@ class HostSession extends GameSession {
   final void Function(Map<String, dynamic>?)? onSave;
 
   @override
+  final String id;
+
+  @override
   int get seat => _hostSeat(seats);
+
+  @override
+  int get hostSeat => seat;
+
+  @override
+  int? seatOf(String id) {
+    if (id == this.id) return seat;
+    final index = seats.indexWhere((s) => s.id == id);
+    return index < 0 ? null : index;
+  }
+
+  /// Guests who were sent away.
+  final _banned = <String>{};
+
+  /// Seats whose player let the time run out, and did not play since.
+  final _absent = <Seat>{};
+
+  /// The moment of the game that [_deadline] is for.
+  (int, Phase)? _limited;
+
+  /// How often the game went to another phone. The highest one counts.
+  int _term = 0;
+
+  /// The host before this one, if any.
+  String? _before;
+
+  /// Since when this phone is here without a break.
+  DateTime _here = clock.now();
 
   final _chat = <({int seq, String? from, int? n, ChatMessage message})>[];
   int _chatSeq = 0;
@@ -354,8 +533,8 @@ class HostSession extends GameSession {
   DateTime? _lostAt;
 
   /// Lets guests tell this run of the app from an earlier one, whose revision
-  /// numbers may overlap.
-  final int _run = clock.now().millisecondsSinceEpoch;
+  /// numbers may overlap. Counted, since the clock of a phone may be changed.
+  int _run = 1;
 
   @override
   bool get isHost => true;
@@ -367,7 +546,6 @@ class HostSession extends GameSession {
     status = SessionStatus.connecting;
     notifyListeners();
     _incoming ??= transport!.messages.listen(_receive);
-    _back ??= transport!.reconnected.listen((_) => _online());
     try {
       await transport!.open(code!);
     } catch (_) {
@@ -378,27 +556,34 @@ class HostSession extends GameSession {
     }
     if (_ended) return;
     status = _engine == null ? SessionStatus.lobby : SessionStatus.playing;
-    _lastBeat = clock.now();
-    _beat = Timer.periodic(heartbeat, (_) => _heartbeat());
+    _listen();
     _changed();
+  }
+
+  void _listen() {
+    _incoming ??= transport!.messages.listen(_receive);
+    _back ??= transport!.reconnected.listen((_) => _online());
+    _here = _lastBeat = clock.now();
+    _beat = Timer.periodic(heartbeat, (_) => _heartbeat());
   }
 
   void _online() {
     if (_ended || status == SessionStatus.connecting) return;
     _lostAt = null;
     _forgiveSilence();
-    _sendState();
-    notifyListeners();
+    _changed();
   }
 
   /// Nobody could be heard, which says nothing about the guests.
   void _forgiveSilence() {
+    _here = clock.now();
+    _limited = null;
     for (final seat in seats) {
       seat.lastSeen = clock.now();
     }
   }
 
-  /// Bots take every seat nobody joined.
+  @override
   void start() {
     if (status != SessionStatus.lobby) return;
     for (var i = 0; i < 4; i++) {
@@ -415,8 +600,8 @@ class HostSession extends GameSession {
     pickBotName([...before, for (final s in seats) s.name]),
   );
 
-  /// Before the start, the host decides who sits where. The player at [from]
-  /// goes to [to], and those in between move up.
+  /// The player at [from] goes to [to], and those in between move up.
+  @override
   void moveSeat(int from, int to) {
     if (_ended || status != SessionStatus.lobby || from == to) return;
     final before = List.of(seats);
@@ -425,6 +610,24 @@ class HostSession extends GameSession {
       c.message.seat = seats.indexOf(before[c.message.seat]);
     }
     _changed();
+  }
+
+  @override
+  void remove(int seat) {
+    final id = seats[seat].id;
+    if (_ended || id == null) return;
+    _banned.add(id);
+    _tell({'t': 'refused', 'to': id, 'why': 'removed'});
+    _vacate(seat);
+    _changed();
+  }
+
+  void _vacate(int seat) {
+    if (_engine == null) {
+      _fill(seats[seat], SeatKind.open, '');
+    } else {
+      seats[seat] = _botSeat();
+    }
   }
 
   @override
@@ -451,24 +654,28 @@ class HostSession extends GameSession {
   }
 
   @override
-  void chooseMode(GameMode mode) => _act(() => _engine!.chooseMode(seat, mode));
+  void chooseMode(GameMode mode) =>
+      _act(() => _engine!.chooseMode(seat, mode), by: seat);
 
   @override
-  void playCard(PlayingCard card) => _act(() => _engine!.playCard(seat, card));
+  void playCard(PlayingCard card) =>
+      _act(() => _engine!.playCard(seat, card), by: seat);
 
   @override
-  void takeAll() => _act(() => _engine!.takeAll(seat));
+  void takeAll() => _act(() => _engine!.takeAll(seat), by: seat);
 
   @override
   void nextRound() => _act(() => _engine!.nextRound());
 
-  void _act(void Function() move) {
+  /// [by] is the seat of the person who did it, null for the app itself.
+  void _act(void Function() move, {int? by}) {
     if (_ended || _engine == null) return;
     try {
       move();
     } on IllegalMove {
       return; // A double tap or a late message. The state is unchanged.
     }
+    if (by != null) _absent.remove(seats[by]);
     _changed();
   }
 
@@ -483,7 +690,12 @@ class HostSession extends GameSession {
         engine.phase == Phase.gameDone
             ? null
             : {
+                'v': saveVersion,
+                'id': id,
                 'code': code,
+                'term': _term,
+                'run': _run,
+                'banned': [..._banned],
                 'revision': _revision,
                 'seats': [for (final s in seats) s.toJson(withId: true)],
                 'engine': engine.toJson(),
@@ -495,9 +707,42 @@ class HostSession extends GameSession {
     notifyListeners();
   }
 
+  /// Friends wait for one another, so nobody may take forever. Alone against
+  /// bots there is all the time in the world.
+  bool get _together => seats.any((s) => s.id != null && s.online);
+
+  /// Starts the clock for whoever the game waits for, null for the next round.
+  void _limit(GameEngine engine, int? waitsFor, void Function() then) {
+    if (!_together) {
+      _deadline = null;
+      return;
+    }
+    final now = clock.now();
+    final moment = (engine.viewFor(0).step, engine.phase);
+    if (_limited != moment || _deadline == null) {
+      _limited = moment;
+      _deadline = now.add(
+        waitsFor == null
+            ? roundLimit
+            : _absent.contains(seats[waitsFor])
+            ? absentLimit
+            : turnLimit,
+      );
+    }
+    final planned = _revision;
+    final left = _deadline!.difference(now);
+    _next = Timer(left.isNegative ? Duration.zero : left, () {
+      if (_ended || planned != _revision) return;
+      if (waitsFor != null) _absent.add(seats[waitsFor]);
+      then();
+    });
+  }
+
   void _plan(GameEngine engine) {
     _next?.cancel();
     final planned = _revision;
+    final waited = _deadline;
+    _deadline = null;
     void after(Duration delay, void Function() run) {
       _next = Timer(delay, () {
         if (!_ended && planned == _revision) run();
@@ -534,7 +779,16 @@ class HostSession extends GameSession {
         );
       case Phase.trickDone:
         after(pace.showTrick, () => _act(engine.collectTrick));
-      default:
+      case Phase.choosing:
+        _deadline = waited;
+        _limit(engine, engine.chooser, () => _botTurn(engine, engine.chooser));
+      case Phase.playing:
+        _deadline = waited;
+        _limit(engine, engine.turn, () => _botTurn(engine, engine.turn));
+      case Phase.roundDone:
+        _deadline = waited;
+        _limit(engine, null, nextRound);
+      case Phase.gameDone:
         break;
     }
   }
@@ -574,7 +828,7 @@ class HostSession extends GameSession {
   }
 
   /// Everything after message number [after].
-  void _sendChat(int after) => transport!.send({
+  void _sendChat(int after) => _tell({
     't': 'chats',
     'run': _run,
     'after': after,
@@ -606,25 +860,31 @@ class HostSession extends GameSession {
 
   // Network
 
+  /// Says something to everybody in the room, as the host.
+  void _tell(Message m) => transport!.send({'id': id, 'term': _term, ...m});
+
   void _sendState() {
     if (transport == null || status == SessionStatus.connecting) return;
     final engine = _engine;
-    transport!.send({
+    _tell({
       't': 'state',
       'v': protocolVersion,
       'run': _run,
       'rev': _revision,
+      'host': seat,
+      'left': ?timeLeft?.inMilliseconds,
       'seats': [for (final s in seats) s.toJson()],
       'seatOf': {
         for (var i = 0; i < 4; i++)
           if (seats[i].id != null) seats[i].id!: i,
       },
       if (engine != null) ...{
-        // One message for everybody: the table once, then each guest's hand.
+        // One message for everybody: the table once, then each guest's hand,
+        // which [SecureTransport] locks for the others.
         'table': (engine.viewFor(seat).toJson())
           ..remove('hand')
           ..remove('seat'),
-        'hands': {
+        'private': {
           for (var i = 0; i < 4; i++)
             if (seats[i].id != null)
               seats[i].id!: [for (final c in engine.hands[i]) c.id],
@@ -634,12 +894,15 @@ class HostSession extends GameSession {
   }
 
   void _heartbeat() {
-    transport!.send({'t': 'beat', 'rev': _revision, 'run': _run});
+    _tell({'t': 'beat', 'rev': _revision, 'run': _run});
     final now = clock.now();
     // The phone slept or showed another app: the timer was late.
     final slept = now.difference(_lastBeat) > heartbeat * 2;
     _lastBeat = now;
-    if (slept) _forgiveSilence();
+    if (slept) {
+      _forgiveSilence();
+      if (_engine != null) _changed(); // Everybody has their full time again.
+    }
     if (transport!.connected) {
       if (_lostAt != null) _online();
     } else {
@@ -666,18 +929,21 @@ class HostSession extends GameSession {
     if (id is! String) return;
     final index = seats.indexWhere((s) => s.id == id);
 
+    if (m['t'] == 'state' || m['t'] == 'beat' || m['t'] == 'keep') {
+      _hearHost(id, index, m);
+      return;
+    }
+    // Meant for the phone that ran this game before or after.
+    if (m['host'] is String && m['host'] != this.id) return;
     if (m['t'] == 'join') {
       _join(id, m, index);
       return;
     }
     if (index < 0) return;
     final seat = seats[index]..lastSeen = clock.now();
+    _followed = true;
     if (m['t'] == 'leave') {
-      if (_engine == null) {
-        _fill(seat, SeatKind.open, '');
-      } else {
-        seats[index] = _botSeat();
-      }
+      _vacate(index);
       _changed();
       return;
     }
@@ -700,26 +966,98 @@ class HostSession extends GameSession {
     switch (m['t']) {
       case 'ping'
           when m['rev'] != _revision || (m['run'] != null && m['run'] != _run):
+        // The guest knows a later table than this phone, which was closed
+        // before it could store it. This one counts.
+        final run = m['run'], rev = m['rev'];
+        if (run is int &&
+            rev is int &&
+            run < 0xFFFFFFFFFF &&
+            (run > _run || run == _run && rev > _revision)) {
+          _run = run + 1;
+        }
         _sendState();
       case 'mode'
           when _engine != null &&
               value is int &&
               value >= 0 &&
               value < GameMode.values.length:
-        _act(() => _engine!.chooseMode(index, GameMode.values[value]));
+        _act(
+          () => _engine!.chooseMode(index, GameMode.values[value]),
+          by: index,
+        );
       case 'card'
           when _engine != null && value is int && value >= 0 && value < 32:
         _act(
           () => m['all'] == true
               ? _engine!.takeAll(index)
               : _engine!.playCard(index, PlayingCard.fromId(value)),
+          by: index,
         );
     }
   }
 
+  /// Whether a guest has spoken to this host yet.
+  bool _followed = false;
+
+  /// Another phone says that it runs this game. That is right when this one was
+  /// away and a friend went on. It is wrong when only that friend lost sight of
+  /// this phone, or wants to seize the game.
+  void _hearHost(String other, int index, Message m) {
+    final term = m['term'];
+    if (index < 0 || term is! int) return;
+    final since = clock.now().difference(_here);
+    if (m['t'] == 'keep') {
+      // The host before never left, and the others are with it.
+      if (other == _before && m['to'] == id && !_followed) _yield(other, m);
+      return;
+    }
+    if (term < _term) {
+      _sendState();
+      return;
+    }
+    final bool theirs;
+    if (term == _term) {
+      // Two friends went on at the same time. The lower seat keeps the game.
+      theirs = _before != null && index < seat && since < takeOverAfter;
+    } else {
+      theirs = since < takeOverAfter * 2 || !_together;
+    }
+    if (theirs) {
+      _yield(other, m);
+    } else {
+      _tell({'t': 'keep', 'to': other});
+    }
+  }
+
+  /// Plays on as a guest of [other].
+  void _yield(String other, Message m) {
+    _tell({'t': 'moved', 'to': other});
+    onSave?.call(null);
+    final next = GuestSession(
+      code: code!,
+      name: seats[seat].name,
+      id: id,
+      transport: transport!,
+      pace: pace,
+      think: think,
+      onSave: onSave,
+    ).._follow(other, m['term'] as int);
+    _release();
+    replacement = next;
+    next
+      .._listen()
+      .._startJoining()
+      .._receive(m);
+    notifyListeners();
+  }
+
   void _join(String id, Message m, int known) {
     if (m['v'] != protocolVersion) {
-      transport!.send({'t': 'refused', 'to': id, 'why': 'version'});
+      _tell({'t': 'refused', 'to': id, 'why': 'version'});
+      return;
+    }
+    if (_banned.contains(id)) {
+      _tell({'t': 'refused', 'to': id, 'why': 'removed'});
       return;
     }
     final name = cleanName('${m['name']}');
@@ -740,7 +1078,7 @@ class HostSession extends GameSession {
       free = seats.indexWhere((s) => s.id != null && !s.online);
     }
     if (free < 0) {
-      transport!.send({'t': 'refused', 'to': id, 'why': 'full'});
+      _tell({'t': 'refused', 'to': id, 'why': 'full'});
       return;
     }
     _fill(seats[free], SeatKind.human, name, id: id);
@@ -758,19 +1096,24 @@ class HostSession extends GameSession {
   @override
   Future<void> leave() async {
     if (_ended) return;
-    transport?.send({'t': 'closed'});
+    if (transport != null) _tell({'t': 'closed'});
     onSave?.call(null);
     await _stop();
   }
 
-  Future<void> _stop() async {
+  /// Ends this session, but leaves the connection to its [replacement].
+  void _release() {
     _ended = true;
     _next?.cancel();
     _beat?.cancel();
     unawaited(_back?.cancel());
+    unawaited(_incoming?.cancel());
+  }
+
+  Future<void> _stop() async {
+    _release();
     // Without a signal this can take long, and nobody needs to wait for it.
     if (transport != null) unawaited(transport!.close());
-    unawaited(_incoming?.cancel());
   }
 
   /// Without [leave] first, the saved game stays available to resume.
@@ -782,23 +1125,55 @@ class HostSession extends GameSession {
 }
 
 /// Plays in a room that runs on somebody else's phone.
-class GuestSession extends GameSession {
+class GuestSession extends _Session {
   GuestSession({
     required this.code,
     required this.name,
     required this.id,
     required this.transport,
+    this.pace = const Pace(),
+    this.think = backgroundBotMove,
+    this.onSave,
   });
+
+  /// For when this phone has to run the game. See [takeOver].
+  final Pace pace;
+  final BotMove think;
+  final void Function(Map<String, dynamic>?)? onSave;
 
   @override
   final String code;
   final String name;
+  @override
   final String id;
   @override
   final RoomTransport transport;
 
   @override
   int? seat;
+
+  @override
+  int? hostSeat;
+
+  @override
+  int? seatOf(String id) => id == _host ? hostSeat : _seatOf[id];
+
+  /// The guests that the host described.
+  Map<String, int> _seatOf = const {};
+
+  /// The phone that runs the game, known since its first answer. Nobody else
+  /// can speak for it, except a friend who takes over.
+  String? _host;
+  int _term = 0;
+
+  /// The host itself named the one that follows it.
+  String? _successor;
+
+  /// When this phone began to follow [_host] after another one.
+  DateTime? _followedAt;
+
+  @override
+  bool hostLeft = false;
 
   final _chat = <ChatMessage>[];
   final _unsent = <({int n, String text})>[];
@@ -840,9 +1215,59 @@ class GuestSession extends GameSession {
   @override
   bool get reconnecting => _waiting && !transport.connected;
 
-  Future<void> connect() async {
-    status = SessionStatus.connecting;
+  @override
+  Duration? get timeLeft => _waiting ? null : super.timeLeft;
+
+  @override
+  bool get canTakeOver =>
+      !_ended &&
+      _waiting &&
+      seat != null &&
+      transport.connected &&
+      (hostLeft || clock.now().difference(_lastHeard) >= takeOverAfter);
+
+  @override
+  void takeOver() {
+    final mine = seat, theirs = hostSeat, host = _host;
+    if (!canTakeOver || mine == null || theirs == null || host == null) return;
+    final ids = {
+      for (final MapEntry(:key, :value) in _seatOf.entries) value: key,
+    };
+    final next = HostSession._continuing(
+      from: this,
+      seats: [
+        for (final (i, s) in seats.indexed)
+          if (i == mine)
+            Seat(SeatKind.human, s.name)
+          else if (i != theirs)
+            Seat(s.kind, s.name, id: ids[i], online: s.online)
+          else if (!hostLeft)
+            Seat(SeatKind.human, s.name, id: host, online: false)
+          else if (_confirmed == null)
+            Seat(SeatKind.open, '')
+          else
+            Seat(SeatKind.bot, pickBotName([for (final s in seats) s.name])),
+      ],
+    );
+    _release();
+    replacement = next;
     notifyListeners();
+  }
+
+  /// From now on [host] runs the game.
+  void _follow(String host, int term) {
+    _host = host;
+    _term = term;
+    _successor = null;
+    _followedAt = clock.now();
+    _run = 0;
+    _revision = -1;
+    _chatRun = _chatSeq = 0;
+    _moves.clear();
+    hostLeft = false;
+  }
+
+  void _listen() {
     _incoming ??= transport.messages.listen(_receive);
     _back ??= transport.reconnected.listen((_) {
       if (_ended || _revision < 0) return;
@@ -850,6 +1275,12 @@ class GuestSession extends GameSession {
       _sendMoves();
       _sendUnsent();
     });
+  }
+
+  Future<void> connect() async {
+    status = SessionStatus.connecting;
+    notifyListeners();
+    _listen();
     try {
       await transport.open(code);
     } catch (_) {
@@ -857,12 +1288,16 @@ class GuestSession extends GameSession {
       return;
     }
     if (_ended) return;
+    _startJoining();
+  }
+
+  void _startJoining() {
     var tries = 0;
     _join();
     _joining = Timer.periodic(const Duration(seconds: 2), (_) {
       if (++tries >= 10) {
         // In case the host heard us but its answers were lost.
-        transport.send({'t': 'leave', 'id': id});
+        _tell({'t': 'leave'});
         _finish(SessionStatus.roomNotFound);
       } else {
         _join();
@@ -870,39 +1305,78 @@ class GuestSession extends GameSession {
     });
   }
 
-  void _join() => transport.send({
-    't': 'join',
-    'v': protocolVersion,
-    'id': id,
-    'name': name,
-  });
+  /// Says something to the host, and to nobody who claims to be it.
+  void _tell(Message m) => transport.send({'id': id, 'host': ?_host, ...m});
+
+  void _join() => _tell({'t': 'join', 'v': protocolVersion, 'name': name});
+
+  /// Whether [m] comes from the host. The first one that answers is the host,
+  /// and stays it until it is gone and somebody at the table takes over.
+  bool _fromHost(Message m) {
+    final from = m['id'], term = m['term'];
+    if (from is! String) return false;
+    final host = _host;
+    if (host == null || from == host) return true;
+    if (m['t'] != 'state' && m['t'] != 'beat') return false;
+    if (term is! int || term < _term) return false;
+    final theirSeat = _seatOf[from];
+    if (theirSeat == null) return false;
+    final followed = _followedAt;
+    final follows = term > _term
+        ? _waiting || from == _successor
+        // Two friends took over at the same time. The lower seat counts.
+        : followed != null &&
+              clock.now().difference(followed) < takeOverAfter &&
+              theirSeat < (hostSeat ?? 0);
+    if (follows) _follow(from, term);
+    return follows;
+  }
 
   void _receive(Message m) {
     if (_ended) return;
+    try {
+      if (_fromHost(m)) _read(m);
+    } on TypeError {
+      return; // Not a message of this app.
+    } on RangeError {
+      return;
+    } on FormatException {
+      return;
+    }
+  }
+
+  void _read(Message m) {
     switch (m['t']) {
       case 'state':
-        _heard();
         _readState(m);
-      case 'beat':
+      case 'beat' when _host != null:
         _heard();
         if (m['rev'] != _revision || (m['run'] ?? 0) != _run) _ping();
+      case 'moved' when _host != null && m['to'] is String:
+        _successor = m['to'] as String;
       case 'chats' when _revision >= 0:
         _heard();
         _readChat(m);
       case 'refused' when m['to'] == id:
-        _finish(
-          m['why'] == 'full'
-              ? SessionStatus.roomFull
-              : SessionStatus.wrongVersion,
-        );
+        _finish(switch (m['why']) {
+          'full' => SessionStatus.roomFull,
+          'removed' => SessionStatus.removed,
+          _ => SessionStatus.wrongVersion,
+        });
       case 'closed' when _revision >= 0:
-        _finish(SessionStatus.hostGone);
+        // In the middle of a game the others may want to go on.
+        if (view == null || view!.phase == Phase.gameDone) {
+          _finish(SessionStatus.hostGone);
+        } else {
+          hostLeft = _waiting = true;
+          notifyListeners();
+        }
     }
   }
 
   void _heard() {
     _lastHeard = clock.now();
-    if (_waiting) {
+    if (_waiting && !hostLeft) {
       _waiting = false;
       notifyListeners();
     }
@@ -911,19 +1385,51 @@ class GuestSession extends GameSession {
   void _readState(Message m) {
     final run = m['run'] as int? ?? 0;
     final revision = m['rev'] as int;
-    // On a slow connection an old message can arrive after a newer one.
-    if (run < _run || run == _run && revision < _revision) return;
-    final mine = (m['seatOf'] as Map)[id];
-    if (mine is! int) {
+    final seatOf = (m['seatOf'] as Map).cast<String, int>();
+    final mine = seatOf[id];
+    if (mine == null) {
       // Before the first answer: the host has not seen our join yet. Later:
       // our seat is gone, so ask for one again.
-      if (_revision >= 0) _join();
+      if (_revision >= 0) {
+        _heard();
+        _join();
+      }
       return;
     }
+    // On a slow connection an old message can arrive after a newer one.
+    if (run < _run || run == _run && revision < _revision) return;
+    // Everything is read before anything is changed.
+    final chairs = [
+      for (final s in m['seats'] as List)
+        Seat.fromJson((s as Map).cast<String, dynamic>()),
+    ];
+    final table = m['table'], left = m['left'] as int?;
+    final confirmed = table is Map
+        ? GameView.fromJson({
+            ...table.cast<String, dynamic>(),
+            'seat': mine,
+            'hand': (m['private'] as Map)[id],
+          })
+        : null;
+    final theirs = m['host'] as int;
+    if (chairs.length != 4 ||
+        mine < 0 ||
+        mine > 3 ||
+        theirs < 0 ||
+        theirs > 3) {
+      return;
+    }
+    _host ??= m['id'] as String;
+    _term = m['term'] as int;
+    _seatOf = seatOf;
+    hostSeat = theirs;
+    _heard();
     _joining?.cancel();
     _beat ??= Timer.periodic(heartbeat, (_) {
       _ping();
-      if (!_waiting && clock.now().difference(_lastHeard) > offlineAfter) {
+      final silent = clock.now().difference(_lastHeard);
+      // The second time to offer [takeOver].
+      if (silent > offlineAfter) {
         _waiting = true;
         notifyListeners();
       }
@@ -931,22 +1437,16 @@ class GuestSession extends GameSession {
     _run = run;
     _revision = revision;
     seat = mine;
-    seats = [
-      for (final s in m['seats'] as List)
-        Seat.fromJson((s as Map).cast<String, dynamic>()),
-    ];
-    final table = m['table'];
-    if (table is Map) {
-      _confirmed = GameView.fromJson({
-        ...table.cast<String, dynamic>(),
-        'seat': mine,
-        'hand': (m['hands'] as Map)[id],
-      });
+    seats = chairs;
+    _deadline = left == null
+        ? null
+        : clock.now().add(Duration(milliseconds: left));
+    _confirmed = confirmed;
+    if (confirmed != null) {
       _showMoves();
       status = SessionStatus.playing;
     } else {
       // Before the first game, or after one when the host wants another.
-      _confirmed = null;
       _moves.clear();
       _resend?.cancel();
       _resend = null;
@@ -974,13 +1474,7 @@ class GuestSession extends GameSession {
   void _sendUnsent({int? only}) {
     for (final m in _unsent) {
       if (only != null && m.n != only) continue;
-      transport.send({
-        't': 'chat',
-        'id': id,
-        'n': m.n,
-        'text': m.text,
-        'chat': _chatSeq,
-      });
+      _tell({'t': 'chat', 'n': m.n, 'text': m.text, 'chat': _chatSeq});
     }
   }
 
@@ -1013,9 +1507,8 @@ class GuestSession extends GameSession {
     notifyListeners();
   }
 
-  void _ping() => transport.send({
+  void _ping() => _tell({
     't': 'ping',
-    'id': id,
     'chat': _chatRun == _run || _chatRun == 0 ? _chatSeq : 0,
     'rev': _revision,
     if (_run != 0) 'run': _run,
@@ -1053,9 +1546,8 @@ class GuestSession extends GameSession {
 
   void _sendMoves() {
     for (final move in _moves) {
-      transport.send({
+      _tell({
         't': move.type,
-        'id': id,
         'value': move.value,
         if (move.all) 'all': true,
         'at': move.at,
@@ -1106,20 +1598,25 @@ class GuestSession extends GameSession {
   @override
   Future<void> leave() async {
     if (_ended) return;
-    transport.send({'t': 'leave', 'id': id});
+    _tell({'t': 'leave'});
     await _stop();
   }
 
-  Future<void> _stop() async {
+  /// Ends this session, but leaves the connection to its [replacement].
+  void _release() {
     _ended = true;
     _beat?.cancel();
     _joining?.cancel();
     _resend?.cancel();
     _resendChat?.cancel();
     unawaited(_back?.cancel());
+    unawaited(_incoming?.cancel());
+  }
+
+  Future<void> _stop() async {
+    _release();
     // Without a signal this can take long, and nobody needs to wait for it.
     unawaited(transport.close());
-    unawaited(_incoming?.cancel());
   }
 
   @override
@@ -1127,6 +1624,110 @@ class GuestSession extends GameSession {
     if (!_ended) unawaited(_stop());
     super.dispose();
   }
+}
+
+/// Follows a game from one phone to another. The screens see one session,
+/// whether this phone runs the game, is a guest, or changes from one to the
+/// other in the middle.
+class Room extends GameSession {
+  Room(this._now) {
+    _now.addListener(_changed);
+  }
+
+  GameSession _now;
+
+  /// The one that is running.
+  GameSession get current => _now;
+
+  void _changed() {
+    while (_now.replacement != null) {
+      final old = _now..removeListener(_changed);
+      _now = old.replacement!..addListener(_changed);
+      // It is just telling its listeners, so not at once.
+      scheduleMicrotask(old.dispose);
+    }
+    notifyListeners();
+  }
+
+  @override
+  SessionStatus get status => _now.status;
+  @override
+  List<Seat> get seats => _now.seats;
+  @override
+  GameView? get view => _now.view;
+  @override
+  List<ChatMessage> get chat => _now.chat;
+  @override
+  int? get seat => _now.seat;
+  @override
+  int? get hostSeat => _now.hostSeat;
+  @override
+  int? seatOf(String id) => _now.seatOf(id);
+  @override
+  RoomTransport? get transport => _now.transport;
+  @override
+  String? get code => _now.code;
+  @override
+  bool get isHost => _now.isHost;
+  @override
+  String get id => _now.id;
+  @override
+  bool get waitingForHost => _now.waitingForHost;
+  @override
+  bool get reconnecting => _now.reconnecting;
+  @override
+  bool get hostLeft => _now.hostLeft;
+  @override
+  bool get canTakeOver => _now.canTakeOver;
+  @override
+  Duration? get timeLeft => _now.timeLeft;
+  @override
+  void say(String text) => _now.say(text);
+  @override
+  void takeOver() => _now.takeOver();
+  @override
+  void chooseMode(GameMode mode) => _now.chooseMode(mode);
+  @override
+  void playCard(PlayingCard card) => _now.playCard(card);
+  @override
+  void takeAll() => _now.takeAll();
+  @override
+  void nextRound() => _now.nextRound();
+  @override
+  void playAgain() => _now.playAgain();
+  @override
+  void start() => _now.start();
+  @override
+  void moveSeat(int from, int to) => _now.moveSeat(from, to);
+  @override
+  void remove(int seat) => _now.remove(seat);
+  @override
+  Future<void> leave() => _now.leave();
+
+  @override
+  void dispose() {
+    _now
+      ..removeListener(_changed)
+      ..dispose();
+    super.dispose();
+  }
+}
+
+/// Goes nowhere. For reading a stored game without playing it.
+class _NoTransport implements RoomTransport {
+  const _NoTransport();
+  @override
+  Stream<Message> get messages => const Stream.empty();
+  @override
+  bool get connected => false;
+  @override
+  Stream<void> get reconnected => const Stream.empty();
+  @override
+  Future<void> open(String code) async {}
+  @override
+  void send(Message message) {}
+  @override
+  Future<void> close() async {}
 }
 
 /// Letters and digits that cannot be mistaken for one another.

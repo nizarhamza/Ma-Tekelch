@@ -227,6 +227,36 @@ class Strings {
     'Le créateur de la table est parti. La partie est terminée.',
     'The room\'s creator left. The game is over.',
   );
+  String get removed => _t(
+    'Moula el room na77ak mel partie.',
+    'Le créateur de la table t\'a retiré de la partie.',
+    'The room\'s creator removed you from the game.',
+  );
+  String get hostLeft => _t(
+    'Moula el room khraj.',
+    'Le créateur de la table est parti.',
+    'The room\'s creator left.',
+  );
+  String get goOn =>
+      _t('Kammel el partie', 'Continuer la partie', 'Continue the game');
+  String get goOnHint => _t(
+    'El nou9at yo93dou, w el tour yet3awed.',
+    'Les scores restent, et le tour recommence.',
+    'The scores stay, and the round is dealt again.',
+  );
+  String remove(String name) =>
+      _t('Na77i $name', 'Retirer $name', 'Remove $name');
+  String removeTitle(String name) =>
+      _t('Tna77i $name?', 'Retirer $name ?', 'Remove $name?');
+  String get removeBody => _t(
+    'Ma ynajjamch yarja3 lel room hedhi.',
+    'Cette personne ne pourra pas revenir à cette table.',
+    'They cannot come back to this room.',
+  );
+  String get removeButton => _t('Na77i', 'Retirer', 'Remove');
+  String seconds(int n) => _t('$n s', '$n s', '$n s');
+  String nextIn(int n) =>
+      _t('Tour jdid ba3d $n s', 'Tour suivant dans $n s', 'Next round in $n s');
   String get reconnecting => _t(
     'El connexion t9asset, n3awdou njarrbou...',
     'Connexion perdue, nouvelle tentative...',
@@ -484,9 +514,9 @@ class Strings {
     'The game is saved and you can resume it later.',
   );
   String get leaveHost => _t(
-    'Ken tokhrej, el partie twa9ef 3al ness el kol.',
-    'Si tu quittes, la partie s\'arrête pour tout le monde.',
-    'If you leave, the game stops for everyone.',
+    'Ken tokhrej ma tnajjamch tarja3. S7abek ynajmou ykamlou men 8irek.',
+    'Tu ne pourras pas revenir. Tes amis peuvent continuer sans toi.',
+    'You cannot come back. Your friends can continue without you.',
   );
   String get leaveGuest => _t(
     'Bot bech yel3ab fi blastek.',

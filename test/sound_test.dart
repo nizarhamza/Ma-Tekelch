@@ -288,7 +288,7 @@ void main() {
       transport: HubTransport(hub),
       think: quickMove,
     );
-    final voice = VoiceRoom(host.transport!, FakeEngine(), () => host.seat);
+    final voice = VoiceRoom(host, FakeEngine());
     unawaited(host.connect());
     await show(tester, host, voice: voice);
     await pass(tester, 500);

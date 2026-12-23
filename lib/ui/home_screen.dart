@@ -9,6 +9,7 @@ import '../account.dart';
 import '../game/cards.dart';
 import '../game/engine.dart';
 import '../invite.dart';
+import '../session/secure.dart';
 import '../session/session.dart';
 import '../session/transport.dart';
 import '../session/voice.dart';
@@ -116,10 +117,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
 
     session.addListener(record);
-    final room = session.transport;
-    final voice = room == null
+    final voice = session.transport == null
         ? null
-        : VoiceRoom(room, WebRtcEngine(), () => session.seat);
+        : VoiceRoom(session, WebRtcEngine());
     _playing = session;
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -164,28 +164,54 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  bool _entering = false;
+
+  /// Opens the online room [code] once this phone has its keys for it.
+  Future<void> _enter(
+    String code,
+    FutureOr<void> Function(RoomTransport transport, String id) open,
+  ) async {
+    if (_entering || _playing != null) return;
+    _entering = true;
+    try {
+      final key = await RoomKey.of(settings.deviceKey, code);
+      if (!mounted) return;
+      await open(SecureTransport(SupabaseTransport(), key), key.id);
+    } finally {
+      _entering = false;
+    }
+  }
+
   Future<void> _resume() async {
     final saved = settings.savedGame!;
-    final online = saved['code'] != null;
-    final session = HostSession.resume(
-      saved,
-      transport: online ? SupabaseTransport() : null,
-      onSave: settings.saveGame,
-    );
-    if (online) session.connect();
-    await _open(session);
+    final code = saved['code'] as String?;
+    if (code == null) {
+      return _open(HostSession.resume(saved, onSave: settings.saveGame));
+    }
+    await _enter(code, (transport, id) {
+      final session = HostSession.resume(
+        saved,
+        id: id,
+        transport: transport,
+        onSave: settings.saveGame,
+      )..connect();
+      return _open(Room(session));
+    });
   }
 
   Future<void> _createRoom(Strings s) async {
     if (!await _mayReplaceSaved(s)) return;
-    final session = HostSession.online(
-      name: _playerName(s, online: true),
-      code: randomCode(),
-      transport: SupabaseTransport(),
-      onSave: settings.saveGame,
-    );
-    session.connect();
-    await _open(session);
+    final code = randomCode();
+    await _enter(code, (transport, id) {
+      final session = HostSession.online(
+        name: _playerName(s, online: true),
+        code: code,
+        id: id,
+        transport: transport,
+        onSave: settings.saveGame,
+      )..connect();
+      return _open(Room(session));
+    });
   }
 
   Future<void> _joinRoom(Strings s) async {
@@ -199,14 +225,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _join(String code) async {
     final s = Strings(settings.language);
     settings.setLastCode(code);
-    final session = GuestSession(
-      code: code,
-      name: _playerName(s, online: true),
-      id: settings.deviceId,
-      transport: SupabaseTransport(),
-    );
-    session.connect();
-    await _open(session);
+    await _enter(code, (transport, id) {
+      final session = GuestSession(
+        code: code,
+        name: _playerName(s, online: true),
+        id: id,
+        transport: transport,
+        // When this phone has to go on with the game, it also stores it, but
+        // not in the place of an unfinished one of its own.
+        onSave: settings.savedGame == null ? settings.saveGame : null,
+      )..connect();
+      return _open(Room(session));
+    });
   }
 
   @override

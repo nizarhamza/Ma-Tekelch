@@ -191,6 +191,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
                 text: s.wrongVersion,
                 onBack: leave,
               ),
+              SessionStatus.removed => _Notice(text: s.removed, onBack: leave),
               SessionStatus.hostGone ||
               SessionStatus.closed => _Notice(text: s.hostGone, onBack: leave),
             },
@@ -282,7 +283,7 @@ class _Lobby extends StatelessWidget {
                     const SizedBox(height: AppTokens.md),
                     InvitePanel(session.code ?? ''),
                     const SizedBox(height: AppTokens.md),
-                    if (session is HostSession) ...[
+                    if (session.isHost) ...[
                       Text(s.seatOrder, style: muted),
                       const SizedBox(height: AppTokens.sm),
                     ],
@@ -291,7 +292,7 @@ class _Lobby extends StatelessWidget {
               ),
               SliverPadding(
                 padding: const EdgeInsets.symmetric(horizontal: AppTokens.lg),
-                sliver: session is HostSession
+                sliver: session.isHost
                     ? SliverReorderableList(
                         itemCount: session.seats.length,
                         onReorderItem: session.moveSeat,
@@ -322,12 +323,18 @@ class _Lobby extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (session is HostSession) ...[
+              if (session.isHost) ...[
                 FilledButton(onPressed: session.start, child: Text(s.start)),
                 const SizedBox(height: AppTokens.sm),
                 Text(s.botFills, textAlign: TextAlign.center, style: muted),
-              ] else
-                Text(s.waitingStart, textAlign: TextAlign.center, style: muted),
+              ] else if (session.canTakeOver)
+                FilledButton(onPressed: session.takeOver, child: Text(s.goOn))
+              else
+                Text(
+                  session.waitingForHost ? s.waitingHost : s.waitingStart,
+                  textAlign: TextAlign.center,
+                  style: muted,
+                ),
             ],
           ),
         ),
@@ -385,6 +392,12 @@ class _SeatRow extends StatelessWidget {
                 ),
               ),
               if (voice case final voice?) TalkingMark(voice, index),
+              if (mayRemove(session, index))
+                IconButton(
+                  tooltip: s.remove(seat.name),
+                  onPressed: () => removePlayer(context, session, index),
+                  icon: const Icon(Icons.person_remove_outlined),
+                ),
               if (session.isHost)
                 ReorderableDragStartListener(
                   index: index,

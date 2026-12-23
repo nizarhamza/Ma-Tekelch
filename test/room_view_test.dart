@@ -50,8 +50,8 @@ void main() {
         transport: HubTransport(hub),
       );
       final engine = FakeEngine();
-      final mine = VoiceRoom(host.transport!, engine, () => host.seat);
-      final hers = VoiceRoom(guest.transport, FakeEngine(), () => guest.seat);
+      final mine = VoiceRoom(host, engine);
+      final hers = VoiceRoom(guest, FakeEngine());
       unawaited(host.connect());
       Widget app() => RepaintBoundary(
         key: shotKey,
