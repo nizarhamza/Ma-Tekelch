@@ -20,6 +20,7 @@ import 'account_view.dart';
 import 'card_widgets.dart';
 import 'game_screen.dart';
 import 'hero_art.dart';
+import 'mode_icon.dart';
 import 'panels.dart';
 import 'rules_view.dart';
 import 'scan_screen.dart';
@@ -743,7 +744,7 @@ class _ModeCarouselState extends State<_ModeCarousel> {
                           ),
                         ),
                         const SizedBox(width: AppTokens.base),
-                        ExcludeSemantics(child: ModeIcon(m, size: 72)),
+                        LiveModeIcon(m, size: 80, active: m.index == _page),
                       ],
                     ),
                   ),

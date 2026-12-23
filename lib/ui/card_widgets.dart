@@ -103,15 +103,6 @@ Path crownPath() => Path()
   ..addOval(Rect.fromCircle(center: const Offset(50, 4), radius: 5.5))
   ..addOval(Rect.fromCircle(center: const Offset(94, 13), radius: 5.5));
 
-/// The eight-pointed star of Tunisian tiles.
-Path starPath(Offset center, double radius) => Path()
-  ..addPolygon([
-    for (var i = 0; i < 16; i++)
-      center +
-          Offset(cos(i * pi / 8), sin(i * pi / 8)) *
-              (i.isEven ? radius : radius * 0.765),
-  ], true);
-
 class CrownIcon extends StatelessWidget {
   const CrownIcon({super.key, required this.size, this.color});
   final double size;
@@ -343,89 +334,4 @@ class _BotPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_BotPainter old) => old.color != color;
-}
-
-class _StarPainter extends CustomPainter {
-  const _StarPainter(this.color);
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = size.center(Offset.zero);
-    final radius = size.shortestSide * 0.36;
-    canvas.drawPath(
-      Path.combine(
-        PathOperation.difference,
-        starPath(center, radius),
-        Path()..addOval(Rect.fromCircle(center: center, radius: radius * 0.4)),
-      ),
-      Paint()..color = color,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_StarPainter old) => old.color != color;
-}
-
-/// Small drawing that stands for a mode, in gold.
-class ModeIcon extends StatelessWidget {
-  const ModeIcon(this.mode, {super.key, this.size = 40});
-  final GameMode mode;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = Strings.of(context);
-    final tokens = context.tokens;
-    final gold = context.colors.primary;
-    Widget letter(String text) => Text(
-      text,
-      textScaler: TextScaler.noScaling,
-      style: context.text.titleLarge!.copyWith(
-        color: gold,
-        fontSize: size * 0.52,
-        height: 1,
-        letterSpacing: 0,
-      ),
-    );
-    return Container(
-      width: size,
-      height: size,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [tokens.lacquer, tokens.lacquerEdge],
-        ),
-        borderRadius: BorderRadius.circular(size * 0.28),
-        border: Border.all(color: context.colors.outline),
-      ),
-      child: switch (mode) {
-        GameMode.dineri => SuitIcon(
-          Suit.diamonds,
-          size: size * 0.56,
-          color: gold,
-        ),
-        GameMode.king => Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            letter(s.rank(Rank.king)),
-            SizedBox(width: size * 0.03),
-            SuitIcon(Suit.hearts, size: size * 0.3, color: gold),
-          ],
-        ),
-        GameMode.dames => letter(s.rank(Rank.queen)),
-        GameMode.last => Icon(
-          Icons.flag_rounded,
-          size: size * 0.58,
-          color: gold,
-        ),
-        GameMode.generale => SizedBox.square(
-          dimension: size * 0.82,
-          child: CustomPaint(painter: _StarPainter(gold)),
-        ),
-      },
-    );
-  }
 }

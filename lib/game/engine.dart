@@ -140,11 +140,29 @@ class GameEngine {
     turn = winner;
 
     if (roundIsDecided(mode!, eaten.expand((e) => e), pastTricks.length)) {
-      history.add(RoundResult(chooser, mode!, List.of(roundPoints)));
-      phase = history.length == totalRounds ? Phase.gameDone : Phase.roundDone;
+      _endRound();
     } else {
       phase = Phase.playing;
     }
+  }
+
+  /// Ends the round: every card that is left goes to [seat], whose turn it is.
+  void takeAll(int seat) {
+    if (phase != Phase.playing) throw const IllegalMove('not playing');
+    if (seat != turn) throw const IllegalMove('not your turn');
+    roundPoints[seat] += viewFor(seat).pointsLeft;
+    eaten[seat].addAll([
+      for (final p in trick) p.card,
+      for (final h in hands) ...h,
+    ]);
+    hands = [for (var s = 0; s < 4; s++) <PlayingCard>[]];
+    trick = [];
+    _endRound();
+  }
+
+  void _endRound() {
+    history.add(RoundResult(chooser, mode!, List.of(roundPoints)));
+    phase = history.length == totalRounds ? Phase.gameDone : Phase.roundDone;
   }
 
   void nextRound() {
@@ -239,6 +257,45 @@ class GameView {
       : history.length + 1;
 
   List<PlayingCard> get playable => myTurn ? legalCards(hand, trick) : const [];
+
+  /// True when this player is to play and must take every trick that is left,
+  /// whatever anybody plays. Decided only from the cards this player has seen.
+  bool get takesAll {
+    if (!myTurn) return false;
+    final seen = {
+      ...hand,
+      for (final p in trick) p.card,
+      for (final t in pastTricks)
+        for (final p in t) p.card,
+    };
+    bool beatenBy(PlayingCard card, PlayingCard other) =>
+        other.suit == card.suit && other.rank.index > card.rank.index;
+    final hidden = PlayingCard.deck().where((c) => !seen.contains(c));
+    if (hand.any((c) => hidden.any((h) => beatenBy(c, h)))) return false;
+    // The trick on the table has to be taken too.
+    return trick.isEmpty ||
+        playable.every(
+          (c) =>
+              c.suit == trick.first.card.suit &&
+              !trick.any((p) => beatenBy(c, p.card)),
+        );
+  }
+
+  /// What this player gets for eating every card that is left, doubled for the
+  /// chooser.
+  int get pointsLeft {
+    if (mode == null) return 0;
+    final past = {
+      for (final t in pastTricks)
+        for (final p in t) p.card,
+    };
+    final points = trickPoints(
+      mode!,
+      PlayingCard.deck().where((c) => !past.contains(c)),
+      isLastTrick: true,
+    );
+    return seat == chooser ? points * 2 : points;
+  }
 
   /// Grows with every choice and card, so two views of a game can be ordered.
   int get step =>

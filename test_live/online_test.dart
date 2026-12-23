@@ -48,6 +48,7 @@ void main() {
         transport: SupabaseTransport(clients[0]),
         pace: const Pace(
           choose: Duration(milliseconds: 150),
+          reveal: Duration.zero,
           play: Duration(milliseconds: 150),
           showTrick: Duration(milliseconds: 200),
         ),

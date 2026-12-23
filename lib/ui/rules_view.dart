@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../game/cards.dart';
-import 'card_widgets.dart';
+import 'mode_icon.dart';
 import 'panels.dart';
 import 'strings.dart';
 import 'theme.dart';

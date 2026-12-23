@@ -4,6 +4,7 @@ import '../game/cards.dart';
 import '../game/engine.dart';
 import '../session/session.dart';
 import 'card_widgets.dart';
+import 'mode_icon.dart';
 import 'strings.dart';
 import 'table_view.dart';
 import 'theme.dart';
