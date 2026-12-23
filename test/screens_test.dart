@@ -7,7 +7,9 @@ import 'package:yakel/game/engine.dart';
 import 'package:yakel/main.dart';
 import 'package:yakel/settings.dart';
 import 'package:yakel/ui/card_widgets.dart';
+import 'package:yakel/ui/home_screen.dart';
 import 'package:yakel/ui/strings.dart';
+import 'package:yakel/ui/theme.dart';
 
 import 'support.dart';
 
@@ -16,6 +18,7 @@ void main() {
 
   testWidgets('home: start against bots, leave, resume', (tester) async {
     phone(tester);
+    calm(tester);
     SharedPreferences.setMockInitialValues({'language': 'tunisian'});
     final settings = Settings(await SharedPreferences.getInstance());
     await tester.pumpWidget(
@@ -54,11 +57,53 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('the king never stands still, except with reduced motion', (
+    tester,
+  ) async {
+    phone(tester);
+    SharedPreferences.setMockInitialValues({'language': 'english'});
+    final settings = Settings(await SharedPreferences.getInstance());
+    await tester.pumpWidget(
+      RepaintBoundary(key: shotKey, child: YakelApp(settings)),
+    );
+    await tester.pump(const Duration(seconds: 2));
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 1500));
+      expect(tester.hasRunningAnimations, isTrue);
+      await shoot(tester, 'king-$i');
+    }
+    await tester.tap(find.text('Rules'));
+    await tester.pumpAndSettle(); // Another tab is shown: nothing moves.
+    await tester.tap(find.text('Home'));
+    await tester.pump();
+    calm(tester);
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('joining offers to scan the QR code', (tester) async {
+    phone(tester);
+    await tester.pumpWidget(
+      StringsScope(
+        strings: const Strings(AppLanguage.french),
+        child: MaterialApp(
+          theme: buildTheme(),
+          home: const RepaintBoundary(
+            child: Scaffold(body: CodeDialog('AB2CD')),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Scanner le QR code'), findsOneWidget);
+    expect(find.text('AB2CD'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('illegal card is refused with a hint', (tester) async {
     phone(tester);
     final s = myGame();
     await tester.pumpWidget(table(s, AppLanguage.french));
-    await tester.pump(const Duration(milliseconds: 400));
+    await dealt(tester);
     await tester.tap(find.text('Dames'));
     var tested = false;
     for (var i = 0; i < 400 && !tested; i++) {
@@ -97,7 +142,11 @@ void main() {
       phone(tester, size: size);
       final s = myGame();
       await tester.pumpWidget(table(s, AppLanguage.french, text: text));
-      await tester.pump(const Duration(milliseconds: 400));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await shoot(tester, 'size-${size.width.toInt()}-deal');
+      await dealt(tester);
       await shoot(tester, 'size-${size.width.toInt()}-choose');
       s.chooseMode(s.view!.modesLeft(0).first);
       await tester.pump(const Duration(milliseconds: 400));

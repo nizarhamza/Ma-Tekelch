@@ -8,6 +8,7 @@ import 'voice.dart';
 /// Sound between phones with WebRTC. It is encrypted and does not pass
 /// through a server, unless a relay (TURN) is configured and needed.
 class WebRtcEngine implements VoiceEngine {
+  /// One address or several, separated by commas.
   static const _turnUrl = String.fromEnvironment('TURN_URL');
   static const _turnUser = String.fromEnvironment('TURN_USER');
   static const _turnPassword = String.fromEnvironment('TURN_PASSWORD');
@@ -21,8 +22,14 @@ class WebRtcEngine implements VoiceEngine {
         ],
       },
       if (_turnUrl != '')
-        {'urls': _turnUrl, 'username': _turnUser, 'credential': _turnPassword},
+        {
+          'urls': [for (final url in _turnUrl.split(',')) url.trim()],
+          'username': _turnUser,
+          'credential': _turnPassword,
+        },
     ],
+    // For tests: prove that the relay alone is enough.
+    if (const bool.fromEnvironment('TURN_ONLY')) 'iceTransportPolicy': 'relay',
   };
 
   MediaStream? _mic;

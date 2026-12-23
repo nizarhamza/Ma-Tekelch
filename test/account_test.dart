@@ -304,6 +304,53 @@ void main() {
       u.dispose();
     });
 
+    test('on Wi-Fi it is downloaded ahead, on mobile data it is not', () async {
+      final client = MockClient((request) async {
+        return request.url.host == 'api.github.com'
+            ? http.Response(jsonEncode(latest('0.4.0')), 200)
+            : http.Response.bytes(file, 200);
+      });
+      for (final metered in [true, false]) {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, (call) async {
+              calls.add(call);
+              return {
+                'version': '0.3.0',
+                'code': 2003,
+                'folder': folder.path,
+                'metered': metered,
+              };
+            });
+        final u = Updater(client: client, channel: channel, supported: true);
+        await u.check();
+        expect(u.installed, '0.3.0');
+        expect(u.state, metered ? UpdateState.available : UpdateState.ready);
+        expect(folder.listSync(), hasLength(metered ? 0 : 1));
+        expect(calls.map((c) => c.method), isNot(contains('install')));
+        if (!metered) {
+          await u.install();
+          expect(calls.last.method, 'install');
+        }
+        u.dispose();
+      }
+    });
+
+    test('the player can look for a new version at any time', () async {
+      var asked = 0;
+      final client = MockClient((_) async {
+        asked++;
+        return http.Response(jsonEncode(latest('0.3.0')), 200);
+      });
+      final u = Updater(client: client, channel: channel, supported: true);
+      await u.check();
+      await u.check();
+      expect(asked, 1);
+      await u.check(now: true);
+      expect(asked, 2);
+      expect((u.state, u.result), (UpdateState.none, CheckResult.upToDate));
+      u.dispose();
+    });
+
     test('no connection: silent', () async {
       final client = MockClient((_) async => throw const SocketException('x'));
       final u = Updater(client: client, channel: channel, supported: true);

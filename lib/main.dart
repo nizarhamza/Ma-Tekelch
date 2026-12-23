@@ -17,12 +17,6 @@ import 'updater.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
-  SystemChrome.setSystemUIOverlayStyle(
-    SystemUiOverlayStyle.light.copyWith(
-      statusBarColor: Colors.transparent,
-      systemNavigationBarColor: buildTheme().colorScheme.surface,
-    ),
-  );
   LicenseRegistry.addLicense(() async* {
     for (final font in ['Figtree', 'SourceSerif4']) {
       yield LicenseEntryWithLineBreaks([
@@ -68,14 +62,20 @@ class YakelApp extends StatelessWidget {
       child: MaterialApp(
         title: 'Ma Tekelch',
         debugShowCheckedModeBanner: false,
-        theme: buildTheme(),
+        theme: buildTheme(Brightness.light),
+        darkTheme: buildTheme(),
+        themeMode: settings.themeMode,
+        themeAnimationDuration: Duration.zero,
         // Phones first. On a wide window the game keeps a phone's width.
-        builder: (context, child) => ColoredBox(
-          color: context.colors.surface,
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 520),
-              child: child,
+        builder: (context, child) => AnnotatedRegion(
+          value: systemBars(context.colors),
+          child: ColoredBox(
+            color: context.colors.surface,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 520),
+                child: child,
+              ),
             ),
           ),
         ),

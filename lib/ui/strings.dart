@@ -1,4 +1,4 @@
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 
 import '../game/cards.dart';
 
@@ -124,6 +124,12 @@ class Strings {
 
   String get yourName => _t('Esmek', 'Ton nom', 'Your name');
   String get languageTitle => _t('Logha', 'Langue', 'Language');
+  String get themeTitle => _t('Thème', 'Thème', 'Theme');
+  String themeMode(ThemeMode mode) => switch (mode) {
+    ThemeMode.system => _t('Auto', 'Auto', 'Auto'),
+    ThemeMode.light => _t('Fete7', 'Clair', 'Light'),
+    ThemeMode.dark => _t('Ghame9', 'Sombre', 'Dark'),
+  };
   String get playBots =>
       _t('El3ab m3a 3 bots', 'Jouer contre 3 bots', 'Play against 3 bots');
   String get resume =>
@@ -163,6 +169,12 @@ class Strings {
   String get copyCode => _t('Copier', 'Copier le code', 'Copy code');
   String get copied => _t('Tcopia', 'Code copié', 'Code copied');
   String get openSeat => _t('Blasa fergha', 'Place libre', 'Open seat');
+  String get seatOrder => _t(
+    'Jbed el la3ebin bech tratteb el dawr',
+    'Fais glisser les joueurs pour choisir l\'ordre',
+    'Drag the players to choose the order of play',
+  );
+  String get moveSeat => _t('Baddel el blasa', 'Déplacer', 'Move');
   String get botFills => _t(
     'El blayes el fergha yakhdhouhom bots',
     'Des bots prennent les places libres',
@@ -211,9 +223,29 @@ class Strings {
 
   String get qrLabel => _t('QR code', 'QR code', 'QR code');
   String get qrHint => _t(
-    'S7abek ysawrouh bel camera',
-    'Tes amis le scannent avec leur appareil photo',
-    'Friends scan it with their camera',
+    'S7abek yscannouh men "Odkhel l room"',
+    'Tes amis le scannent depuis "Rejoindre"',
+    'Friends scan it from "Join a room"',
+  );
+  String get scanQr =>
+      _t('Scanni el QR code', 'Scanner le QR code', 'Scan the QR code');
+  String get scanHint => _t(
+    '7ott el QR code mta3 sa7bek fi west el cadre',
+    'Place le QR code de ton ami dans le cadre',
+    'Place your friend\'s QR code in the frame',
+  );
+  String get scanOther => _t(
+    'El QR code hedha mouch mta3 room.',
+    'Ce QR code n\'est pas celui d\'une table.',
+    'This QR code is not from a room.',
+  );
+  String get cameraRefused => _t(
+    'El camera ma t7allethch. Chouf el autorisation fi réglages mta3 el '
+        'telifoun, walla ekteb el code.',
+    'La caméra n\'a pas pu s\'ouvrir. Autorise-la dans les réglages du '
+        'téléphone, ou écris le code.',
+    'The camera could not be opened. Allow it in the phone\'s settings, or '
+        'type the code.',
   );
   String get shareLink =>
       _t('Ab3ath el lien', 'Partager le lien', 'Share the link');
@@ -263,6 +295,12 @@ class Strings {
     'The sound does not get through',
   );
 
+  String get notHeardWhy => _t(
+    'Sotou ma yousselch: el réseau yblokih. Jarrbou nafs el Wi-Fi.',
+    'Le son ne passe pas entre vos deux réseaux. Essayez le même Wi-Fi.',
+    'The sound does not get through between your networks. Try the same Wi-Fi.',
+  );
+
   String get account => _t('Compte', 'Compte', 'Account');
   String get accountHint => _t(
     'Odkhel b compte Google bech esmek w stats mta3ek yab9aw ken tbaddel '
@@ -304,6 +342,31 @@ class Strings {
     '$mb Mo. El stats mta3ek yab9aw.',
     '$mb Mo. Tes statistiques sont conservées.',
     '$mb MB. Your statistics are kept.',
+  );
+  String get updateReady => _t(
+    'T7ammlet. Stats mta3ek yab9aw.',
+    'Déjà téléchargée. Tes statistiques sont conservées.',
+    'Already downloaded. Your statistics are kept.',
+  );
+  String get install => _t('Installi', 'Installer', 'Install');
+  String get appTitle => _t('El app', 'Application', 'App');
+  String version(String v) => 'Version $v';
+  String get checkUpdate => _t(
+    'Chouf ken famma version jdida',
+    'Rechercher une mise à jour',
+    'Check for updates',
+  );
+  String get checking =>
+      _t('N9allbou...', 'Recherche en cours...', 'Checking...');
+  String get upToDate => _t(
+    '3andek ekher version',
+    'Tu as la dernière version',
+    'You have the latest version',
+  );
+  String get checkFailed => _t(
+    'Ma najjamnech n9allbou. Chouf el internet.',
+    'Recherche impossible. Vérifie ta connexion.',
+    'Could not check. Check your connection.',
   );
   String get update => _t('Mise à jour', 'Mettre à jour', 'Update');
   String updateLoading(int percent) => _t(
@@ -364,6 +427,14 @@ class Strings {
   );
   String wins(String name) => _t('$name rba7!', '$name gagne !', '$name wins!');
   String get youWin => _t('Rba7t!', 'Tu gagnes !', 'You win!');
+  String get playAgain => _t('Partie okhra', 'Rejouer', 'Play again');
+  String get waitingAgain => _t(
+    'Moula el room ynajem ybda partie okhra.',
+    'Le créateur de la table peut relancer une partie.',
+    'The room\'s creator can start another game.',
+  );
+  String get dealing =>
+      _t('Nfar9ou el cartes...', 'Distribution...', 'Dealing...');
   String get home => _t('Home', 'Accueil', 'Home');
   String get leaveTitle =>
       _t('Tokhrej?', 'Quitter la partie ?', 'Leave the game?');
@@ -428,13 +499,14 @@ class Strings {
     Suit.clubs => _t('trefel', 'trèfle', 'clubs'),
   };
 
+  /// The letters of the cards played with in Tunisia, in every language.
   String rank(Rank r) => switch (r) {
     Rank.seven => '7',
     Rank.eight => '8',
     Rank.nine => '9',
-    Rank.jack => _t('V', 'V', 'J'),
-    Rank.queen => _t('D', 'D', 'Q'),
-    Rank.king => _t('R', 'R', 'K'),
+    Rank.jack => 'V',
+    Rank.queen => 'D',
+    Rank.king => 'R',
     Rank.ten => '10',
     Rank.ace => 'A',
   };

@@ -3,6 +3,7 @@ package com.yakel.yakel
 import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.net.ConnectivityManager
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
@@ -53,6 +54,8 @@ class MainActivity : FlutterActivity() {
             "version" to (app.versionName ?: "0"),
             "code" to app.versionCode,
             "folder" to folder.path,
+            // Mobile data, or a Wi-Fi shared from a phone.
+            "metered" to getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered,
         )
     }
 

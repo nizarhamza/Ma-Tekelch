@@ -179,6 +179,7 @@ class _LinePainter extends CustomPainter {
   @override
   bool shouldRepaint(_LinePainter old) =>
       old.selected != selected ||
+      old.gold != gold ||
       old.values.length != values.length ||
       old.values.join() != values.join();
 }
@@ -247,7 +248,8 @@ class _RingPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_RingPainter old) => old.value != value;
+  bool shouldRepaint(_RingPainter old) =>
+      old.value != value || old.gold != gold;
 }
 
 /// One horizontal bar with its name and number.

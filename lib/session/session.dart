@@ -68,8 +68,19 @@ enum SessionStatus {
 
 /// Something a player wrote to the room.
 class ChatMessage {
-  const ChatMessage(this.seat, this.name, this.text, {this.sent = true});
-  final int seat;
+  ChatMessage(
+    this.seat,
+    this.name,
+    this.text, {
+    required this.mine,
+    this.sent = true,
+  });
+
+  /// Follows the writer when the host moves players.
+  int seat;
+
+  /// Written on this phone. The seat cannot tell, since players may move.
+  final bool mine;
 
   /// Kept with the message, since the seat may change hands.
   final String name;
@@ -120,6 +131,10 @@ abstract class GameSession extends ChangeNotifier {
   void playCard(PlayingCard card);
   void nextRound();
 
+  /// After the last round: everybody returns to the room, or a new game starts
+  /// when playing alone. Only the host can do this.
+  void playAgain();
+
   /// Leaves for good. The seat goes to a bot, or the room closes for the host.
   Future<void> leave();
 }
@@ -136,7 +151,7 @@ int botMove(GameView view) => view.phase == Phase.choosing
 
 class Pace {
   const Pace({
-    this.choose = const Duration(milliseconds: 1400),
+    this.choose = const Duration(milliseconds: 3200),
     this.play = const Duration(milliseconds: 750),
     this.showTrick = const Duration(milliseconds: 1300),
   });
@@ -147,6 +162,7 @@ class Pace {
     showTrick: Duration.zero,
   );
 
+  /// [choose] includes the time the cards take to be dealt.
   final Duration choose, play, showTrick;
 }
 
@@ -244,7 +260,20 @@ class HostSession extends GameSession {
     return s;
   }
 
-  static const mySeat = 0;
+  /// The host is the only person without an id.
+  static int _hostSeat(List<Seat> seats) =>
+      seats.indexWhere((s) => s.kind == SeatKind.human && s.id == null);
+
+  /// The table of a saved game, as the host sees it.
+  static GameView savedView(Map<String, dynamic> saved) =>
+      GameEngine.fromJson(
+        (saved['engine'] as Map).cast<String, dynamic>(),
+      ).viewFor(
+        _hostSeat([
+          for (final j in saved['seats'] as List)
+            Seat.fromJson((j as Map).cast<String, dynamic>()),
+        ]),
+      );
 
   @override
   final String? code;
@@ -255,7 +284,7 @@ class HostSession extends GameSession {
   final void Function(Map<String, dynamic>?)? onSave;
 
   @override
-  int get seat => mySeat;
+  int get seat => _hostSeat(seats);
 
   final _chat = <({int seq, String? from, int? n, ChatMessage message})>[];
   int _chatSeq = 0;
@@ -325,7 +354,7 @@ class HostSession extends GameSession {
   /// Bots take every seat nobody joined.
   void start() {
     if (status != SessionStatus.lobby) return;
-    for (var i = 1; i < 4; i++) {
+    for (var i = 0; i < 4; i++) {
       if (seats[i].kind == SeatKind.open) seats[i] = _botSeat(i);
     }
     _engine = GameEngine();
@@ -333,15 +362,45 @@ class HostSession extends GameSession {
     _changed();
   }
 
-  Seat _botSeat(int seat) => Seat(SeatKind.bot, botNames[seat - 1]);
+  /// Named by the place around the host, so no two bots share a name.
+  Seat _botSeat(int at) =>
+      Seat(SeatKind.bot, botNames[(at - seat) % seats.length - 1]);
+
+  /// Before the start, the host decides who sits where. The player at [from]
+  /// goes to [to], and those in between move up.
+  void moveSeat(int from, int to) {
+    if (_ended || status != SessionStatus.lobby || from == to) return;
+    final before = List.of(seats);
+    seats.insert(to, seats.removeAt(from));
+    for (final c in _chat) {
+      c.message.seat = seats.indexOf(before[c.message.seat]);
+    }
+    _changed();
+  }
 
   @override
-  void chooseMode(GameMode mode) =>
-      _act(() => _engine!.chooseMode(mySeat, mode));
+  void playAgain() {
+    if (_ended || _engine?.phase != Phase.gameDone) return;
+    if (transport == null) {
+      _engine = GameEngine();
+    } else {
+      // Friends may take the places of the bots before the next start.
+      for (final (i, s) in seats.indexed) {
+        if (s.kind == SeatKind.bot) seats[i] = Seat(SeatKind.open, '');
+      }
+      _next?.cancel();
+      _engine = null;
+      view = null;
+      status = SessionStatus.lobby;
+    }
+    _changed();
+  }
 
   @override
-  void playCard(PlayingCard card) =>
-      _act(() => _engine!.playCard(mySeat, card));
+  void chooseMode(GameMode mode) => _act(() => _engine!.chooseMode(seat, mode));
+
+  @override
+  void playCard(PlayingCard card) => _act(() => _engine!.playCard(seat, card));
 
   @override
   void nextRound() => _act(() => _engine!.nextRound());
@@ -362,7 +421,7 @@ class HostSession extends GameSession {
     _revision++;
     final engine = _engine;
     if (engine != null) {
-      view = engine.viewFor(mySeat);
+      view = engine.viewFor(seat);
       onSave?.call(
         engine.phase == Phase.gameDone
             ? null
@@ -417,7 +476,7 @@ class HostSession extends GameSession {
   @override
   void say(String text) {
     if (_ended || transport == null) return;
-    _addChat(mySeat, text);
+    _addChat(seat, text);
   }
 
   void _addChat(int seat, String raw, {String? from, int? n}) {
@@ -427,7 +486,7 @@ class HostSession extends GameSession {
       seq: ++_chatSeq,
       from: from,
       n: n,
-      message: ChatMessage(seat, seats[seat].name, text),
+      message: ChatMessage(seat, seats[seat].name, text, mine: from == null),
     ));
     if (_chat.length > _chatKept) _chat.removeAt(0);
     _sendChat(_chatSeq - 1);
@@ -482,7 +541,7 @@ class HostSession extends GameSession {
       },
       if (engine != null) ...{
         // One message for everybody: the table once, then each guest's hand.
-        'table': (engine.viewFor(mySeat).toJson())
+        'table': (engine.viewFor(seat).toJson())
           ..remove('hand')
           ..remove('seat'),
         'hands': {
@@ -534,9 +593,11 @@ class HostSession extends GameSession {
     if (index < 0) return;
     final seat = seats[index]..lastSeen = clock.now();
     if (m['t'] == 'leave') {
-      seats[index] = _engine == null
-          ? Seat(SeatKind.open, '')
-          : _botSeat(index);
+      if (_engine == null) {
+        _fill(seat, SeatKind.open, '');
+      } else {
+        seats[index] = _botSeat(index);
+      }
       _changed();
       return;
     }
@@ -598,9 +659,17 @@ class HostSession extends GameSession {
       transport!.send({'t': 'refused', 'to': id, 'why': 'full'});
       return;
     }
-    seats[free] = Seat(SeatKind.human, name, id: id);
+    _fill(seats[free], SeatKind.human, name, id: id);
     _changed();
   }
+
+  /// The seat stays the same object, since the host may be dragging it.
+  void _fill(Seat seat, SeatKind kind, String name, {String? id}) => seat
+    ..kind = kind
+    ..name = name
+    ..id = id
+    ..online = true
+    ..lastSeen = clock.now();
 
   @override
   Future<void> leave() async {
@@ -658,7 +727,7 @@ class GuestSession extends GameSession {
   List<ChatMessage> get chat => [
     ..._chat,
     for (final m in _unsent)
-      ChatMessage(seat ?? 0, cleanName(name), m.text, sent: false),
+      ChatMessage(seat ?? 0, cleanName(name), m.text, mine: true, sent: false),
   ];
 
   int _revision = -1;
@@ -792,6 +861,12 @@ class GuestSession extends GameSession {
       _showMoves();
       status = SessionStatus.playing;
     } else {
+      // Before the first game, or after one when the host wants another.
+      _confirmed = null;
+      _moves.clear();
+      _resend?.cancel();
+      _resend = null;
+      view = null;
       status = SessionStatus.lobby;
     }
     notifyListeners();
@@ -843,7 +918,7 @@ class GuestSession extends GameSession {
           entry as List;
       if (seq <= _chatSeq) continue;
       _chatSeq = seq;
-      _chat.add(ChatMessage(from, who, text));
+      _chat.add(ChatMessage(from, who, text, mine: from == seat));
       if (_chat.length > _chatKept) _chat.removeAt(0);
       if (from == seat) _unsent.removeWhere((u) => u.n == n);
     }
@@ -924,6 +999,9 @@ class GuestSession extends GameSession {
   /// Only the host moves on to the next round.
   @override
   void nextRound() {}
+
+  @override
+  void playAgain() {}
 
   void _finish(SessionStatus reason) {
     status = reason;

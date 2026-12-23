@@ -3,15 +3,17 @@ import 'package:flutter/services.dart';
 
 import '../account.dart';
 import '../settings.dart';
+import '../updater.dart';
 import 'account_view.dart';
 import 'panels.dart';
 import 'strings.dart';
 import 'theme.dart';
 
 class SettingsView extends StatefulWidget {
-  const SettingsView(this.settings, {super.key, this.account});
+  const SettingsView(this.settings, {super.key, this.account, this.updater});
   final Settings settings;
   final Account? account;
+  final Updater? updater;
 
   @override
   State<SettingsView> createState() => _SettingsViewState();
@@ -94,6 +96,24 @@ class _SettingsViewState extends State<SettingsView> {
           selected: {settings.language},
           onSelectionChanged: (v) => settings.setLanguage(v.single),
         ),
+        SectionLabel(s.themeTitle),
+        SegmentedButton<ThemeMode>(
+          showSelectedIcon: false,
+          direction: AppTokens.stacked(context)
+              ? Axis.vertical
+              : Axis.horizontal,
+          expandedInsets: AppTokens.stacked(context) ? null : EdgeInsets.zero,
+          segments: [
+            for (final m in ThemeMode.values)
+              ButtonSegment(value: m, label: Text(s.themeMode(m))),
+          ],
+          selected: {settings.themeMode},
+          onSelectionChanged: (v) => settings.setThemeMode(v.single),
+        ),
+        if (widget.updater case final updater? when updater.supported) ...[
+          SectionLabel(s.appTitle),
+          VersionSection(updater),
+        ],
         SectionLabel(s.data),
         OutlinedButton.icon(
           onPressed: settings.stats.isEmpty ? null : () => _erase(s),

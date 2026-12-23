@@ -26,7 +26,20 @@ class TableView extends StatefulWidget {
   State<TableView> createState() => _TableViewState();
 }
 
-class _TableViewState extends State<TableView> {
+class _TableViewState extends State<TableView>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _deal;
+
+  /// Cards that reached their player. All of them, except during a deal.
+  int _arrived = Deal.cards;
+
+  /// The round whose cards were dealt last, counted from 0.
+  int? _dealtRound;
+  final _table = GlobalKey(), _middle = GlobalKey(), _handKey = GlobalKey();
+  final _fans = [for (var i = 0; i < 4; i++) GlobalKey()];
+
+  bool get _dealing => _arrived < Deal.cards;
+
   String? _hintText;
   bool _hintOnMyTurn = false;
   Timer? _hintTimer;
@@ -38,7 +51,50 @@ class _TableViewState extends State<TableView> {
   String? get _hint => view.myTurn == _hintOnMyTurn ? _hintText : null;
 
   @override
+  void initState() {
+    super.initState();
+    _deal = AnimationController(vsync: this, duration: Deal.total)
+      ..addListener(_countDealt);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _noticeRound();
+  }
+
+  @override
+  void didUpdateWidget(TableView old) {
+    super.didUpdateWidget(old);
+    _noticeRound();
+  }
+
+  /// Deals once at the beginning of each round.
+  void _noticeRound() {
+    final round = view.history.length;
+    if (view.phase != Phase.choosing) {
+      _dealtRound = round;
+      // The game does not wait for a phone that is behind.
+      if (view.phase != Phase.playing || view.trick.isNotEmpty) {
+        _deal.stop();
+        _arrived = Deal.cards;
+      }
+    } else if (_dealtRound != round) {
+      _dealtRound = round;
+      if (MediaQuery.disableAnimationsOf(context)) return;
+      _arrived = 0;
+      _deal.forward(from: 0);
+    }
+  }
+
+  void _countDealt() {
+    final arrived = Deal.arrived(_deal.value);
+    if (arrived != _arrived) setState(() => _arrived = arrived);
+  }
+
+  @override
   void dispose() {
+    _deal.dispose();
     _hintTimer?.cancel();
     super.dispose();
   }
@@ -74,6 +130,7 @@ class _TableViewState extends State<TableView> {
   String _status(Strings s) {
     if (session.reconnecting) return s.reconnecting;
     if (session.waitingForHost) return s.waitingHost;
+    if (_dealing) return s.dealing;
     if (_hint != null) return _hint!;
     final me = view.seat;
     String name(int seat) => session.seats[seat].name;
@@ -94,13 +151,15 @@ class _TableViewState extends State<TableView> {
     final s = Strings.of(context);
     final tokens = context.tokens;
     final me = view.seat;
+    // Rounds can follow faster than the middle fades from one to the next.
+    final round = view.roundNumber;
     final attention =
         _hint != null ||
         view.myTurn ||
-        view.myChoice ||
+        (view.myChoice && !_dealing) ||
         session.waitingForHost ||
         session.reconnecting;
-    return Column(
+    final table = Column(
       children: [
         _Header(session, onLeave: widget.onLeave),
         Expanded(
@@ -133,6 +192,12 @@ class _TableViewState extends State<TableView> {
                             session,
                             (me + step) % 4,
                             voice: widget.voice,
+                            fanKey: _fans[(me + step) % 4],
+                            dealt: Deal.arrivedAt(
+                              (me + step) % 4,
+                              _arrived,
+                              me,
+                            ),
                           ),
                         ),
                       ),
@@ -140,6 +205,7 @@ class _TableViewState extends State<TableView> {
                 ),
                 Expanded(
                   child: CustomPaint(
+                    key: _middle,
                     painter:
                         view.phase == Phase.playing ||
                             view.phase == Phase.trickDone
@@ -151,21 +217,24 @@ class _TableViewState extends State<TableView> {
                         AnimatedSwitcher(
                           duration: context.motion(220),
                           child: switch (view.phase) {
+                            _ when _dealing => SizedBox.expand(
+                              key: ValueKey(('deal', round)),
+                            ),
                             Phase.choosing when view.myChoice => _ModePicker(
                               session,
-                              key: const ValueKey('pick'),
+                              key: ValueKey(('pick', round)),
                             ),
                             Phase.choosing => _Waiting(
                               view,
-                              key: const ValueKey('wait'),
+                              key: ValueKey(('wait', round)),
                             ),
                             Phase.playing || Phase.trickDone => TrickArea(
                               view,
-                              key: const ValueKey('trick'),
+                              key: ValueKey(('trick', round)),
                             ),
                             Phase.roundDone || Phase.gameDone => ResultPanel(
                               session,
-                              key: const ValueKey('result'),
+                              key: ValueKey(('result', round)),
                               onHome: widget.onLeave,
                             ),
                           },
@@ -216,8 +285,145 @@ class _TableViewState extends State<TableView> {
             ],
           ),
         ),
-        _Hand(view, onTap: _tap),
+        _Hand(
+          view,
+          key: _handKey,
+          dealt: Deal.arrivedAt(me, _arrived, me),
+          dealing: _dealing,
+          onTap: _tap,
+        ),
         const SizedBox(height: AppTokens.md),
+      ],
+    );
+    return Stack(
+      key: _table,
+      fit: StackFit.expand,
+      children: [
+        table,
+        if (_dealing)
+          IgnorePointer(
+            child: ExcludeSemantics(
+              child: AnimatedBuilder(
+                animation: _deal,
+                builder: (context, _) => _FlyingCards(
+                  _deal.value,
+                  me: me,
+                  deck: _place(_middle)?.center,
+                  target: _target,
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// Where a part of the table is, or null before it was drawn once.
+  Rect? _place(GlobalKey key) {
+    final box = key.currentContext?.findRenderObject() as RenderBox?;
+    final all = _table.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || all == null || !box.hasSize || !all.hasSize) return null;
+    return box.localToGlobal(Offset.zero, ancestor: all) & box.size;
+  }
+
+  /// Where card number [n] of [seat] comes to rest, and how wide it is there.
+  (Offset, double)? _target(int seat, int n) {
+    if (seat != view.seat) {
+      final fan = _place(_fans[seat]);
+      return fan == null ? null : (fan.center, _BackFan._width);
+    }
+    final hand = _place(_handKey);
+    if (hand == null) return null;
+    final slots = _HandSlots(hand.width, view.hand.length);
+    return (
+      hand.topLeft +
+          Offset(
+            slots.left + n * slots.step + slots.width / 2,
+            _HandSlots.lift + slots.width * cardRatio / 2,
+          ),
+      slots.width,
+    );
+  }
+}
+
+/// The rhythm of a deal: one card after the other, around the table.
+abstract final class Deal {
+  static const cards = 32;
+  static const total = Duration(milliseconds: 1900);
+
+  /// Share of the time one card is in the air.
+  static const flight = 0.17;
+
+  static double leaves(int card) => card / (cards - 1) * (1 - flight);
+
+  /// How many cards have arrived at [time], from 0 to 1.
+  static int arrived(double time) => time >= 1
+      ? cards
+      : time < flight
+      ? 0
+      : ((time - flight) / (1 - flight) * (cards - 1)).floor() + 1;
+
+  /// The player to the right of [me] gets the first card.
+  static int seatOf(int card, int me) => (me + 1 + card) % 4;
+
+  /// How many of the first [arrived] cards belong to [seat].
+  static int arrivedAt(int seat, int arrived, int me) =>
+      (arrived + 3 - (seat - me - 1) % 4) ~/ 4;
+}
+
+/// The deck in the middle, and the cards on their way to the players.
+class _FlyingCards extends StatelessWidget {
+  const _FlyingCards(
+    this.time, {
+    required this.me,
+    required this.deck,
+    required this.target,
+  });
+  final double time;
+  final int me;
+  final Offset? deck;
+  final (Offset, double)? Function(int seat, int n) target;
+
+  static const _width = 46.0;
+
+  Widget _card(Offset at, double width, {double angle = 0}) => Positioned(
+    left: at.dx - width / 2,
+    top: at.dy - width * cardRatio / 2,
+    child: Transform.rotate(
+      angle: angle,
+      child: CardBack(width: width),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final deck = this.deck;
+    if (deck == null) return const SizedBox.shrink();
+    final gone = [
+      for (var i = 0; i < Deal.cards; i++)
+        if (time >= Deal.leaves(i)) i,
+    ].length;
+    final flying = <Widget>[];
+    for (var i = Deal.arrived(time); i < gone; i++) {
+      final place = target(Deal.seatOf(i, me), i ~/ 4);
+      if (place == null) continue;
+      final t = Curves.easeOutCubic.transform(
+        ((time - Deal.leaves(i)) / Deal.flight).clamp(0, 1),
+      );
+      flying.add(
+        _card(
+          Offset.lerp(deck, place.$1, t)!,
+          _width + (place.$2 - _width) * t,
+          angle: (1 - t) * pi * (i.isEven ? 1 : -1),
+        ),
+      );
+    }
+    final left = Deal.cards - gone;
+    return Stack(
+      children: [
+        for (var i = 0; i < (left / 5).ceil(); i++)
+          _card(deck - Offset(i * 1.2, i * 1.6), _width),
+        ...flying,
       ],
     );
   }
@@ -322,10 +528,21 @@ class _Header extends StatelessWidget {
 
 /// An opponent: name, cards left, total, and points eaten this round.
 class PlayerBadge extends StatelessWidget {
-  const PlayerBadge(this.session, this.seat, {super.key, this.voice});
+  const PlayerBadge(
+    this.session,
+    this.seat, {
+    super.key,
+    this.voice,
+    this.fanKey,
+    this.dealt = 8,
+  });
   final GameSession session;
   final VoiceRoom? voice;
   final int seat;
+  final Key? fanKey;
+
+  /// Cards that arrived so far, less than 8 only during a deal.
+  final int dealt;
 
   @override
   Widget build(BuildContext context) {
@@ -361,14 +578,15 @@ class PlayerBadge extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 if (player.kind == SeatKind.bot || !player.online) ...[
-                  Icon(
-                    player.online
-                        ? Icons.smart_toy_rounded
-                        : Icons.wifi_off_rounded,
-                    size: 14,
-                    semanticLabel: player.online ? s.bot : s.away,
-                    color: colors.onSurfaceVariant,
-                  ),
+                  if (player.online)
+                    BotIcon(size: 15, label: s.bot)
+                  else
+                    Icon(
+                      Icons.wifi_off_rounded,
+                      size: 14,
+                      semanticLabel: s.away,
+                      color: colors.onSurfaceVariant,
+                    ),
                   const SizedBox(width: AppTokens.xs),
                 ],
                 Flexible(
@@ -383,7 +601,9 @@ class PlayerBadge extends StatelessWidget {
               ],
             ),
             const SizedBox(height: AppTokens.xs),
-            ExcludeSemantics(child: _BackFan(view.handCounts[seat])),
+            ExcludeSemantics(
+              child: _BackFan(min(dealt, view.handCounts[seat]), key: fanKey),
+            ),
             const SizedBox(height: AppTokens.xs),
             FittedBox(fit: BoxFit.scaleDown, child: _Points(view, seat)),
           ],
@@ -394,7 +614,7 @@ class PlayerBadge extends StatelessWidget {
 }
 
 class _BackFan extends StatelessWidget {
-  const _BackFan(this.count);
+  const _BackFan(this.count, {super.key});
   final int count;
 
   static const _width = 18.0, _step = 7.0;
@@ -659,9 +879,37 @@ class _TrickAreaState extends State<TrickArea> {
   );
 }
 
+/// Where the cards of a hand lie in a given room.
+class _HandSlots {
+  factory _HandSlots(double room, int cards) {
+    final inner = room - 2 * AppTokens.md;
+    final width = min(84.0, inner * 0.2);
+    final step = cards < 2
+        ? 0.0
+        : min(width + AppTokens.xs, (inner - width) / (cards - 1));
+    final used = cards == 0 ? 0.0 : width + step * (cards - 1);
+    return _HandSlots._(width, step, (room - used) / 2);
+  }
+  const _HandSlots._(this.width, this.step, this.left);
+  final double width, step, left;
+
+  /// How far a card that can be played stands out.
+  static const lift = 10.0;
+}
+
 class _Hand extends StatelessWidget {
-  const _Hand(this.view, {required this.onTap});
+  const _Hand(
+    this.view, {
+    super.key,
+    required this.dealt,
+    required this.dealing,
+    required this.onTap,
+  });
   final GameView view;
+
+  /// Cards that arrived so far, all of them unless [dealing].
+  final int dealt;
+  final bool dealing;
   final void Function(PlayingCard) onTap;
 
   @override
@@ -671,24 +919,19 @@ class _Hand extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, box) {
         final cards = view.hand;
-        final room = box.maxWidth - 2 * AppTokens.md;
-        final width = min(84.0, room * 0.2);
-        final step = cards.length < 2
-            ? 0.0
-            : min(width + AppTokens.xs, (room - width) / (cards.length - 1));
-        final used = cards.isEmpty ? 0.0 : width + step * (cards.length - 1);
-        final left = (box.maxWidth - used) / 2;
-        const lift = 10.0;
+        final slots = _HandSlots(box.maxWidth, cards.length);
+        final width = slots.width;
+        const lift = _HandSlots.lift;
         return SizedBox(
           height: width * cardRatio + lift,
           child: Stack(
             children: [
-              for (final (i, card) in cards.indexed)
+              for (final (i, card) in cards.take(dealt).indexed)
                 AnimatedPositioned(
                   key: ValueKey(card.id),
                   duration: context.motion(180),
                   curve: Curves.easeOutCubic,
-                  left: left + i * step,
+                  left: slots.left + i * slots.step,
                   top: playable.contains(card) ? 0 : lift,
                   child: Semantics(
                     button: true,
@@ -698,10 +941,21 @@ class _Hand extends StatelessWidget {
                     onTap: () => onTap(card),
                     child: GestureDetector(
                       onTap: () => onTap(card),
-                      child: CardFace(
-                        card,
-                        width: width,
-                        dimmed: view.myTurn && !playable.contains(card),
+                      // A dealt card is turned over when it arrives.
+                      child: TweenAnimationBuilder<double>(
+                        tween: Tween(begin: dealing ? 0 : 1, end: 1),
+                        duration: context.motion(180),
+                        builder: (_, t, child) => Transform(
+                          alignment: Alignment.center,
+                          transform: Matrix4.identity()
+                            ..rotateY((1 - t) * pi / 2),
+                          child: child,
+                        ),
+                        child: CardFace(
+                          card,
+                          width: width,
+                          dimmed: view.myTurn && !playable.contains(card),
+                        ),
                       ),
                     ),
                   ),

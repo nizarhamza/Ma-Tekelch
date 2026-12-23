@@ -72,24 +72,43 @@ void phone(WidgetTester tester, {Size size = const Size(360, 720)}) {
   addTearDown(tester.view.reset);
 }
 
-Widget table(GameSession session, AppLanguage language, {double text = 1}) =>
-    RepaintBoundary(
-      key: shotKey,
-      child: StringsScope(
-        strings: Strings(language),
-        child: MaterialApp(
-          debugShowCheckedModeBanner: false,
-          theme: buildTheme(),
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(
-              context,
-            ).copyWith(textScaler: TextScaler.linear(text)),
-            child: child!,
-          ),
-          home: GameScreen(session),
-        ),
+Widget table(
+  GameSession session,
+  AppLanguage language, {
+  double text = 1,
+  Brightness brightness = Brightness.dark,
+}) => RepaintBoundary(
+  key: shotKey,
+  child: StringsScope(
+    strings: Strings(language),
+    child: MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: buildTheme(brightness),
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(
+          context,
+        ).copyWith(textScaler: TextScaler.linear(text)),
+        child: child!,
       ),
-    );
+      home: GameScreen(session),
+    ),
+  ),
+);
+
+/// As on a phone set to reduce motion. The home picture never comes to rest,
+/// so without this nothing settles there.
+void calm(WidgetTester tester) {
+  tester.platformDispatcher.accessibilityFeaturesTestValue =
+      const FakeAccessibilityFeatures(disableAnimations: true);
+  addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+}
+
+/// Until the cards of a new round are dealt.
+Future<void> dealt(WidgetTester tester) async {
+  for (var i = 0; i < 24; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
 
 /// A game where this phone chooses first.
 HostSession myGame({void Function(Map<String, dynamic>?)? onSave}) {
@@ -119,7 +138,7 @@ void fullGameByTouch(AppLanguage language) {
     phone(tester);
     final s = myGame();
     await tester.pumpWidget(table(s, language));
-    await tester.pump(const Duration(milliseconds: 400));
+    await dealt(tester);
     final tag = language.name;
     final strings = Strings(language);
     await shoot(tester, '$tag-1-choose');
@@ -128,7 +147,7 @@ void fullGameByTouch(AppLanguage language) {
     while (s.view!.phase != Phase.gameDone && steps++ < 3000) {
       final v = s.view!;
       if (v.myChoice) {
-        await tester.pump(const Duration(milliseconds: 300));
+        await dealt(tester);
         final mode = find.text(strings.mode(v.modesLeft(0).last));
         await tester.ensureVisible(mode);
         await tester.tap(mode);

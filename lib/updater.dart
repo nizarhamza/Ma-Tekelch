@@ -22,10 +22,14 @@ class Release {
   int get megabytes => (size / 1000000).ceil();
 }
 
-enum UpdateState { none, available, downloading, installing, failed }
+enum UpdateState { none, available, downloading, ready, installing, failed }
 
-/// Looks for a new version on GitHub when the app opens, and installs it when
-/// the player agrees. Android checks that it is signed with the same key.
+/// What came out of the last look for a new version.
+enum CheckResult { none, checking, upToDate, failed }
+
+/// Looks for a new version on GitHub when the app opens. On Wi-Fi it downloads
+/// it as well, and installs it when the player agrees. Android checks that it
+/// is signed with the same key.
 class Updater extends ChangeNotifier {
   Updater({http.Client? client, MethodChannel? channel, bool? supported})
     : _client = client ?? http.Client(),
@@ -37,7 +41,7 @@ class Updater extends ChangeNotifier {
       _channel.setMethodCallHandler((call) async {
         // Refused by the player or by Android.
         if (call.method == 'failed') {
-          _set(call.arguments == true ? UpdateState.available : .failed);
+          _set(call.arguments == true ? UpdateState.ready : .failed);
         }
       });
     }
@@ -52,6 +56,10 @@ class Updater extends ChangeNotifier {
   UpdateState state = UpdateState.none;
   Release? release;
 
+  /// The version of this app, once known.
+  String? installed;
+  CheckResult result = CheckResult.none;
+
   /// 0 to 1.
   double progress = 0;
   DateTime? _checked;
@@ -62,44 +70,88 @@ class Updater extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  Future<void> check() async {
+  void _found(CheckResult value) {
+    result = value;
+    if (!_disposed) notifyListeners();
+  }
+
+  Future<File> _file(Release wanted) async {
+    final info = (await _channel.invokeMapMethod<String, Object>('info'))!;
+    return File('${info['folder']}/update-${wanted.version}.apk');
+  }
+
+  /// Looks again only after [checkEvery], unless the player asks for it [now].
+  Future<void> check({bool now = false}) async {
     if (!supported ||
+        result == CheckResult.checking ||
         state == UpdateState.downloading ||
         state == UpdateState.installing) {
       return;
     }
-    final now = clock.now();
-    if (_checked != null && now.difference(_checked!) < checkEvery) return;
-    _checked = now;
+    final time = clock.now();
+    if (!now && _checked != null && time.difference(_checked!) < checkEvery) {
+      return;
+    }
+    _checked = time;
+    _found(CheckResult.checking);
+    final bool metered;
     try {
       final info = (await _channel.invokeMapMethod<String, Object>('info'))!;
+      installed = info['version']! as String;
+      metered = info['metered'] as bool? ?? true;
       final answer = await _client
           .get(
             Uri.parse(_latest),
             headers: {'Accept': 'application/vnd.github+json'},
           )
           .timeout(const Duration(seconds: 20));
-      if (answer.statusCode != 200) return;
+      if (answer.statusCode != 200) {
+        throw HttpException('${answer.statusCode}');
+      }
       release = findUpdate(
         jsonDecode(utf8.decode(answer.bodyBytes)) as Map<String, dynamic>,
-        installed: info['version']! as String,
+        installed: installed!,
         // Android refuses to go from one kind of file to the other.
         phoneFile: info['code']! as int >= 1000,
       );
-      if (release != null) _set(UpdateState.available);
     } catch (_) {
       _checked = null; // No connection. Tried again next time.
+      _found(CheckResult.failed);
+      return;
+    }
+    state = release == null ? UpdateState.none : UpdateState.available;
+    _found(release == null ? CheckResult.upToDate : CheckResult.none);
+    if (release != null) await _fetchAhead(release!, metered: metered);
+  }
+
+  /// Downloads without being asked, but never on mobile data.
+  Future<void> _fetchAhead(Release wanted, {required bool metered}) async {
+    try {
+      final file = await _file(wanted);
+      final complete = file.existsSync() && file.lengthSync() == wanted.size;
+      if (metered && !complete) return;
+      progress = 0;
+      _set(UpdateState.downloading);
+      await _download(wanted, file);
+      _set(UpdateState.ready);
+    } catch (_) {
+      // Nobody asked for it, so nobody needs to hear about it.
+      _checked = null;
+      _set(UpdateState.available);
     }
   }
 
   Future<void> install() async {
     final wanted = release;
-    if (wanted == null || state == UpdateState.downloading) return;
+    if (wanted == null ||
+        state == UpdateState.downloading ||
+        state == UpdateState.installing) {
+      return;
+    }
     progress = 0;
     _set(UpdateState.downloading);
     try {
-      final info = (await _channel.invokeMapMethod<String, Object>('info'))!;
-      final file = File('${info['folder']}/update-${wanted.version}.apk');
+      final file = await _file(wanted);
       await _download(wanted, file);
       _set(UpdateState.installing);
       await _channel.invokeMethod<void>('install', file.path);

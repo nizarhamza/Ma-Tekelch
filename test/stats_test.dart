@@ -84,6 +84,7 @@ void main() {
 
   testWidgets('finishing a game in the app adds it once', (tester) async {
     phone(tester);
+    calm(tester);
     // One tap away from the end: the last trick is on the table.
     final e = GameEngine(random: Random(5));
     Map<String, dynamic>? last;
@@ -138,6 +139,7 @@ void main() {
   ]) {
     testWidgets('every tab fits: $name', (tester) async {
       phone(tester, size: size);
+      calm(tester);
       tester.platformDispatcher.textScaleFactorTestValue = text;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       final semantics = tester.ensureSemantics();

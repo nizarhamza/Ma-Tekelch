@@ -247,7 +247,7 @@ class CardFace extends StatelessWidget {
   }
 }
 
-/// Back of a card: a gold star on black lacquer.
+/// Back of a card: a gold crown in a thin gold frame.
 class CardBack extends StatelessWidget {
   const CardBack({super.key, required this.width});
   final double width;
@@ -255,18 +255,94 @@ class CardBack extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
+    final gold = context.colors.primary;
     return Container(
       width: width,
       height: width * cardRatio,
       decoration: BoxDecoration(
         color: tokens.cardBack,
         borderRadius: BorderRadius.circular(width * 0.14),
-        border: Border.all(color: context.colors.primary, width: 0.8),
+        border: Border.all(color: gold, width: 0.8),
         boxShadow: [BoxShadow(color: tokens.shadow, blurRadius: 3)],
       ),
-      child: CustomPaint(painter: _StarPainter(context.colors.primary)),
+      child: CustomPaint(painter: _BackPainter(gold)),
     );
   }
+}
+
+class _BackPainter extends CustomPainter {
+  const _BackPainter(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        (Offset.zero & size).deflate(w * 0.1),
+        Radius.circular(w * 0.07),
+      ),
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = max(0.5, w * 0.018),
+    );
+    final scale = w * 0.0048;
+    canvas
+      ..translate(w / 2 - 50 * scale, size.height / 2 - 35 * scale)
+      ..scale(scale)
+      ..drawPath(crownPath(), Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_BackPainter old) => old.color != color;
+}
+
+/// Stands for a bot: a playing card with a face.
+class BotIcon extends StatelessWidget {
+  const BotIcon({super.key, required this.size, required this.label});
+  final double size;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: label,
+    child: CustomPaint(
+      size: Size(size * 0.8, size),
+      painter: _BotPainter(context.colors.primary),
+    ),
+  );
+}
+
+class _BotPainter extends CustomPainter {
+  const _BotPainter(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 80, size.height / 100);
+    final line = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = 9;
+    canvas
+      ..drawRRect(
+        RRect.fromLTRBR(5, 5, 75, 95, const Radius.circular(17)),
+        line,
+      )
+      ..drawCircle(const Offset(28, 41), 7.5, Paint()..color = color)
+      ..drawCircle(const Offset(52, 41), 7.5, Paint()..color = color)
+      ..drawPath(
+        Path()
+          ..moveTo(26, 64)
+          ..quadraticBezierTo(40, 77, 54, 64),
+        line..strokeWidth = 8,
+      );
+  }
+
+  @override
+  bool shouldRepaint(_BotPainter old) => old.color != color;
 }
 
 class _StarPainter extends CustomPainter {
@@ -291,7 +367,7 @@ class _StarPainter extends CustomPainter {
   bool shouldRepaint(_StarPainter old) => old.color != color;
 }
 
-/// Small drawing that stands for a mode, in gold on black.
+/// Small drawing that stands for a mode, in gold.
 class ModeIcon extends StatelessWidget {
   const ModeIcon(this.mode, {super.key, this.size = 40});
   final GameMode mode;
@@ -320,7 +396,7 @@ class ModeIcon extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [tokens.table, tokens.tableEdge],
+          colors: [tokens.lacquer, tokens.lacquerEdge],
         ),
         borderRadius: BorderRadius.circular(size * 0.28),
         border: Border.all(color: context.colors.outline),

@@ -59,10 +59,15 @@ class AccountSection extends StatelessWidget {
               // Google asks for its own colours on this button.
               style: FilledButton.styleFrom(
                 foregroundColor: const Color(0xFF1F1F1F),
+                backgroundColor: Colors.white,
                 backgroundBuilder: (_, _, child) => DecoratedBox(
-                  decoration: const ShapeDecoration(
+                  decoration: ShapeDecoration(
                     color: Colors.white,
-                    shape: StadiumBorder(),
+                    shape: StadiumBorder(
+                      side: Theme.of(context).brightness == Brightness.light
+                          ? const BorderSide(color: Color(0xFF747775))
+                          : BorderSide.none,
+                    ),
                   ),
                   child: child,
                 ),
@@ -192,6 +197,7 @@ class UpdateBanner extends StatelessWidget {
                   ),
                   UpdateState.installing => s.updateInstalling,
                   UpdateState.failed => s.updateFailed,
+                  UpdateState.ready => s.updateReady,
                   _ => s.updateBody(release.megabytes),
                 },
                 style: context.text.bodyMedium!.copyWith(
@@ -207,13 +213,61 @@ class UpdateBanner extends StatelessWidget {
               else
                 FilledButton(
                   onPressed: updater.install,
-                  child: Text(
-                    updater.state == UpdateState.failed ? s.retry : s.update,
-                  ),
+                  child: Text(switch (updater.state) {
+                    UpdateState.failed => s.retry,
+                    UpdateState.ready => s.install,
+                    _ => s.update,
+                  }),
                 ),
             ],
           ),
         ),
+      );
+    },
+  );
+}
+
+/// The installed version, and a way to look for a newer one now.
+class VersionSection extends StatelessWidget {
+  const VersionSection(this.updater, {super.key});
+  final Updater updater;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: updater,
+    builder: (context, _) {
+      final s = Strings.of(context);
+      final checking = updater.result == CheckResult.checking;
+      final news = switch (updater.result) {
+        CheckResult.checking => s.checking,
+        CheckResult.upToDate => s.upToDate,
+        CheckResult.failed => s.checkFailed,
+        CheckResult.none => null,
+      };
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (updater.installed case final version?)
+            Text(s.version(version), style: context.text.titleMedium),
+          if (news != null)
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                news,
+                style: context.text.bodyMedium!.copyWith(
+                  color: context.colors.onSurfaceVariant,
+                ),
+              ),
+            ),
+          const SizedBox(height: AppTokens.md),
+          UpdateBanner(updater),
+          if (updater.state == UpdateState.none)
+            OutlinedButton.icon(
+              onPressed: checking ? null : () => updater.check(now: true),
+              icon: const Icon(Icons.system_update_rounded),
+              label: Text(s.checkUpdate, textAlign: TextAlign.center),
+            ),
+        ],
       );
     },
   );

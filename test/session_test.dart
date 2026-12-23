@@ -370,4 +370,104 @@ void main() {
     expect(randomCode(), matches(RegExp(r'^[A-HJ-NP-Z2-9]{5}$')));
     expect(PlayingCard.deck(), hasLength(32));
   });
+
+  test(
+    'another game in the same room, with a new friend in the place of a bot',
+    () => run(() {
+      Map<String, dynamic>? saved;
+      final h = host(onSave: (j) => saved = j);
+      final a = guest('a');
+      wait(3);
+      h.start();
+      wait(1);
+      a.playAgain();
+      h.playAgain(); // Too early: nothing happens.
+      expect(h.status, SessionStatus.playing);
+      playOut([h, a]);
+      h.playAgain();
+      wait(1);
+      expect(h.code, 'ABCDE');
+      for (final s in [h, a]) {
+        expect(s.status, SessionStatus.lobby);
+        expect(s.view, isNull);
+        expect(s.seats.map((x) => x.kind), [
+          SeatKind.human,
+          SeatKind.human,
+          SeatKind.open,
+          SeatKind.open,
+        ]);
+      }
+      expect(saved, isNull);
+      final b = guest('b');
+      wait(3);
+      expect(b.seat, 2);
+      h.start();
+      wait(1);
+      expect(saved, isNotNull);
+      for (final s in [h, a, b]) {
+        expect(s.status, SessionStatus.playing);
+        expect(s.view!.history, isEmpty);
+      }
+      playOut([h, a, b]);
+      expect(a.view!.liveScores, h.view!.liveScores);
+      expect(b.view!.liveScores, h.view!.liveScores);
+    }),
+  );
+
+  test(
+    'offline: another game starts at once',
+    () => run(() {
+      final s = HostSession.offline(name: 'Me', think: quickMove);
+      live.add(s);
+      playOut([s]);
+      s.playAgain();
+      expect(s.status, SessionStatus.playing);
+      expect(s.view!.history, isEmpty);
+      playOut([s]);
+    }),
+  );
+
+  test(
+    'the host arranges the players, itself included',
+    () => run(() {
+      Map<String, dynamic>? saved;
+      final h = host(onSave: (j) => saved = j);
+      final a = guest('a');
+      wait(2);
+      final b = guest('b');
+      wait(2);
+      a.say('from a');
+      wait(1);
+      h.say('from host');
+      wait(1);
+      h.moveSeat(0, 2); // a, b, host, open
+      wait(1);
+      expect((a.seat, b.seat, h.seat), (0, 1, 2));
+      expect(b.seats.take(3).map((s) => s.name), [
+        'Guest a',
+        'Guest b',
+        'Host',
+      ]);
+      expect(h.chat.map((m) => (m.seat, m.mine)), [(0, false), (2, true)]);
+      expect(a.chat.first.mine, isTrue);
+      h.moveSeat(3, 0); // open, a, b, host
+      wait(1);
+      expect((a.seat, b.seat, h.seat), (1, 2, 3));
+      final late = guest('c'); // Takes the open seat, now the first one.
+      wait(3);
+      expect(late.seat, 0);
+      unawaited(late.leave());
+      wait(1);
+      h.start();
+      wait(1);
+      expect(h.seats.first.kind, SeatKind.bot);
+      expect({for (final s in h.seats) s.name}, hasLength(4));
+      h.moveSeat(0, 1); // Too late.
+      expect(h.seat, 3);
+      expect(HostSession.savedView(saved!).hand, h.view!.hand);
+      expect(HostSession.savedView(saved!).seat, 3);
+      playOut([h, a, b]);
+      expect(a.view!.liveScores, h.view!.liveScores);
+    }),
+  );
 }

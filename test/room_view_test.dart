@@ -135,6 +135,7 @@ void main() {
 
     testWidgets('account and update: $name', (tester) async {
       phone(tester, size: size);
+      calm(tester);
       tester.platformDispatcher.textScaleFactorTestValue = text;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       SharedPreferences.setMockInitialValues({'language': language.name});
@@ -165,6 +166,9 @@ void main() {
       cloud.become(
         const CloudUser('1', email: 'a.very.long.address@example.com'),
       );
+      await tester.pumpAndSettle();
+      // The account takes less room than the button it replaces.
+      await tester.ensureVisible(find.text(s.saved, skipOffstage: false));
       await tester.pumpAndSettle();
       expect(find.text(s.saved), findsOneWidget);
       await shoot(tester, 'account-$name-signedin');

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:yakel/game/engine.dart';
 import 'package:yakel/session/session.dart';
 import 'package:yakel/session/transport.dart';
 import 'package:yakel/ui/strings.dart';
@@ -82,5 +83,82 @@ void main() {
     await shoot(tester, 'lobby-notfound');
     await tester.pumpWidget(const SizedBox());
     guest.dispose();
+  });
+
+  testWidgets('host drags a friend to another seat, plays, plays again', (
+    tester,
+  ) async {
+    phone(tester, size: const Size(390, 844));
+    final wire = ScriptedTransport();
+    final host = HostSession.online(
+      name: 'Hamma',
+      code: 'WXMWK',
+      transport: wire,
+      think: quickMove,
+      pace: const Pace(
+        choose: Duration(milliseconds: 2200),
+        play: Duration.zero,
+        showTrick: Duration.zero,
+      ),
+    );
+    unawaited(host.connect());
+    await tester.pumpWidget(table(host, AppLanguage.english));
+    await tester.pump();
+    for (final (id, name) in [('x', 'Sami'), ('y', 'Leila')]) {
+      wire.incoming.add({
+        't': 'join',
+        'v': protocolVersion,
+        'id': id,
+        'name': name,
+      });
+    }
+    await tester.pumpAndSettle();
+    expect(host.seats.map((s) => s.name), ['Hamma', 'Sami', 'Leila', '']);
+    final handles = find.byIcon(Icons.drag_handle_rounded);
+    expect(handles, findsNWidgets(4));
+    final drag = await tester.startGesture(tester.getCenter(handles.at(2)));
+    await tester.pump(const Duration(milliseconds: 100));
+    for (var i = 0; i < 8; i++) {
+      await drag.moveBy(const Offset(0, -10));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await shoot(tester, 'lobby-drag');
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(host.seats.map((s) => s.name), ['Hamma', 'Leila', 'Sami', '']);
+    await shoot(tester, 'lobby-dragged');
+
+    await tester.tap(find.text('Start'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 900));
+    expect(find.text('Dealing...'), findsOneWidget);
+    await shoot(tester, 'deal');
+    // The friends stay silent, so bots take over after a while.
+    for (var i = 0; i < 9000 && host.view!.phase != Phase.gameDone; i++) {
+      final v = host.view!;
+      if (v.myChoice) host.chooseMode(v.modesLeft(v.seat).first);
+      if (v.myTurn) host.playCard(v.playable.first);
+      if (v.phase == Phase.roundDone) host.nextRound();
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    expect(host.view!.phase, Phase.gameDone);
+    await tester.pump(const Duration(milliseconds: 500));
+    await shoot(tester, 'play-again');
+    // The scores are open while the room returns.
+    await tester.tap(find.byIcon(Icons.leaderboard_rounded));
+    await tester.pumpAndSettle();
+    host.playAgain();
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('WXMWK'), findsOneWidget);
+    expect(find.text('Scores'), findsNothing);
+    expect(find.text('Leila'), findsOneWidget);
+    expect(find.text('Open seat'), findsOneWidget);
+    await tester.tap(find.text('Start'));
+    await tester.pump();
+    expect(host.view!.history, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+    host.dispose();
+    await tester.pump(const Duration(seconds: 1));
   });
 }

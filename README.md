@@ -46,10 +46,25 @@ repository, "Deploy from a branch", `main`, `/docs`.
 
 ## Voice
 
-The sound goes straight from phone to phone. Some mobile networks block that, and
-only a relay (a TURN server) helps then. If you have one, add `TURN_URL`,
-`TURN_USER` and `TURN_PASSWORD` to `supabase.json`. Anyone can read them in the
-app, so choose a service that lets you limit the traffic.
+The sound goes straight from phone to phone. That works on the same Wi-Fi. Between
+two different networks, and above all on mobile data, it is often blocked. Only a
+relay (a TURN server) helps then, so set one up if your friends are not in the
+same place:
+
+1. Create a free account with a TURN provider, for example
+   https://www.expressturn.com. Its dashboard shows a server address, a username
+   and a password.
+2. Add them to `supabase.json`. Several addresses are separated by commas:
+
+       "TURN_URL": "turn:SERVER:3478,turn:SERVER:3478?transport=tcp",
+       "TURN_USER": "...",
+       "TURN_PASSWORD": "..."
+
+3. Build again.
+
+The relay is only used when the direct way fails, and it cannot listen: the sound
+is encrypted. Anyone can read these three values in the app, so choose a provider
+that stops at a limit instead of sending a bill.
 
 ## Build the app
 
@@ -64,12 +79,13 @@ test key: fine for sharing with friends, but Google Play needs your own key.
 
 ## Publish a new version
 
-The app looks at the latest GitHub release when it opens, and offers to install
-it. For that to work:
+The app looks at the latest GitHub release when it opens. On Wi-Fi it downloads a
+new version by itself, on mobile data it asks first. One tap installs it. For that
+to work:
 
-- raise both numbers of `version` in `pubspec.yaml`, for example `0.5.0+5`
+- raise both numbers of `version` in `pubspec.yaml`, for example `0.6.0+6`
 - sign with the same key as before, or Android refuses the update
-- name the tag like the version (`v0.5.0`) and attach two files whose names end in
+- name the tag like the version (`v0.6.0`) and attach two files whose names end in
   `-phone.apk` and `-universal.apk`:
 
       flutter build apk --release --dart-define-from-file=supabase.json
@@ -87,6 +103,8 @@ This one plays a short game through your real Supabase project:
 
 - The phone that creates the room runs the game. The others send their moves to
   it. If that phone closes the app, the game waits until it resumes.
+- Before the start, the host drags the players into the order of play. After the
+  last round, "Play again" brings everybody back to the same room.
 - Moves are checked by that phone, so nobody can play an illegal card.
 - On a slow connection a guest's move shows at once and is sent again until the
   host confirms it. If the host loses its own connection, guests keep their seats

@@ -22,6 +22,7 @@ import 'game_screen.dart';
 import 'hero_art.dart';
 import 'panels.dart';
 import 'rules_view.dart';
+import 'scan_screen.dart';
 import 'score_chart.dart';
 import 'settings_view.dart';
 import 'stats_view.dart';
@@ -97,11 +98,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _open(GameSession session) async {
-    // Finished games go to the statistics, whoever hosts them.
+    // Finished games go to the statistics, whoever hosts them. A room can
+    // play several.
+    var recorded = false;
     void record() {
       final view = session.view;
-      if (view == null || view.phase != Phase.gameDone) return;
-      session.removeListener(record);
+      final over = view != null && view.phase == Phase.gameDone;
+      if (!over || recorded) {
+        recorded = over;
+        return;
+      }
+      recorded = true;
       settings.addGame(
         GameRecord.of(view, online: session.code != null, date: clock.now()),
       );
@@ -121,7 +128,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _playing = null;
     voice?.dispose();
     session.dispose();
-    if (mounted) setState(() {}); // The saved game may have changed.
+    if (!mounted) return;
+    setState(() {}); // The saved game may have changed.
+    unawaited(widget.updater?.check());
   }
 
   /// A new game overwrites the unfinished one, so ask first.
@@ -181,7 +190,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _joinRoom(Strings s) async {
     final code = await showDialog<String>(
       context: context,
-      builder: (_) => _CodeDialog(settings.lastCode),
+      builder: (_) => CodeDialog(settings.lastCode),
     );
     if (code != null && mounted) await _join(code);
   }
@@ -216,18 +225,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             builder: (context, _) => IndexedStack(
               index: _tab,
               children: [
-                _HomeTab(
-                  settings,
-                  updater: widget.updater,
-                  onPlay: () => _playBots(s),
-                  onResume: _resume,
-                  onCreate: () => _createRoom(s),
-                  onJoin: () => _joinRoom(s),
-                  onProfile: () => setState(() => _tab = _settingsTab),
+                // The picture stands still while another tab is shown.
+                TickerMode(
+                  enabled: _tab == 0,
+                  child: _HomeTab(
+                    settings,
+                    updater: widget.updater,
+                    onPlay: () => _playBots(s),
+                    onResume: _resume,
+                    onCreate: () => _createRoom(s),
+                    onJoin: () => _joinRoom(s),
+                    onProfile: () => setState(() => _tab = _settingsTab),
+                  ),
                 ),
                 StatsView(settings),
                 const RulesView(),
-                SettingsView(settings, account: widget.account),
+                SettingsView(
+                  settings,
+                  account: widget.account,
+                  updater: widget.updater,
+                ),
               ],
             ),
           ),
@@ -515,9 +532,7 @@ class _SavedGame extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = Strings.of(context);
-    final view = GameEngine.fromJson(
-      (saved['engine'] as Map).cast<String, dynamic>(),
-    ).viewFor(HostSession.mySeat);
+    final view = HostSession.savedView(saved);
     final totals = view.liveScores;
     final mine = totals[view.seat];
     final place = 1 + totals.where((t) => t < mine).length;
@@ -852,21 +867,30 @@ class _BottomBar extends StatelessWidget {
   }
 }
 
-class _CodeDialog extends StatefulWidget {
-  const _CodeDialog(this.initial);
+/// Asks for the code of a room, typed or scanned.
+class CodeDialog extends StatefulWidget {
+  const CodeDialog(this.initial, {super.key});
   final String initial;
 
   @override
-  State<_CodeDialog> createState() => _CodeDialogState();
+  State<CodeDialog> createState() => _CodeDialogState();
 }
 
-class _CodeDialogState extends State<_CodeDialog> {
+class _CodeDialogState extends State<CodeDialog> {
   late final _code = TextEditingController(text: widget.initial);
 
   @override
   void dispose() {
     _code.dispose();
     super.dispose();
+  }
+
+  Future<void> _scan() async {
+    FocusScope.of(context).unfocus();
+    final code = await Navigator.of(
+      context,
+    ).push(MaterialPageRoute<String>(builder: (_) => const ScanScreen()));
+    if (code != null && mounted) Navigator.pop(context, code);
   }
 
   void _submit() {
@@ -877,24 +901,37 @@ class _CodeDialogState extends State<_CodeDialog> {
   Widget build(BuildContext context) {
     final s = Strings.of(context);
     return AlertDialog(
-      title: Text(s.roomCode),
-      content: TextField(
-        controller: _code,
-        autofocus: true,
-        autocorrect: false,
-        enableSuggestions: false,
-        textAlign: TextAlign.center,
-        textCapitalization: TextCapitalization.characters,
-        style: context.text.headlineSmall!.copyWith(letterSpacing: 6),
-        inputFormatters: [
-          FilteringTextInputFormatter.allow(RegExp('[A-Za-z0-9]')),
-          LengthLimitingTextInputFormatter(5),
-          TextInputFormatter.withFunction(
-            (_, now) => now.copyWith(text: now.text.toUpperCase()),
+      title: Text(s.joinRoom),
+      scrollable: true,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          OutlinedButton.icon(
+            onPressed: _scan,
+            icon: const Icon(Icons.qr_code_scanner_rounded),
+            label: Text(s.scanQr, textAlign: TextAlign.center),
+          ),
+          const SizedBox(height: AppTokens.base),
+          TextField(
+            controller: _code,
+            autocorrect: false,
+            enableSuggestions: false,
+            textAlign: TextAlign.center,
+            textCapitalization: TextCapitalization.characters,
+            style: context.text.headlineSmall!.copyWith(letterSpacing: 6),
+            decoration: InputDecoration(labelText: s.roomCode),
+            inputFormatters: [
+              FilteringTextInputFormatter.allow(RegExp('[A-Za-z0-9]')),
+              LengthLimitingTextInputFormatter(5),
+              TextInputFormatter.withFunction(
+                (_, now) => now.copyWith(text: now.text.toUpperCase()),
+              ),
+            ],
+            onChanged: (_) => setState(() {}),
+            onSubmitted: (_) => _submit(),
           ),
         ],
-        onChanged: (_) => setState(() {}),
-        onSubmitted: (_) => _submit(),
       ),
       actions: [
         TextButton(

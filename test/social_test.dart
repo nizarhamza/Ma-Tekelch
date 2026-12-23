@@ -139,6 +139,14 @@ void main() {
       expect(codeFromLink(Uri.parse('matekelch://join/ab2cd')), 'AB2CD');
     });
 
+    test('a scanned code is a link or the code itself', () {
+      expect(codeFromQr(inviteLink('AB2CD')), 'AB2CD');
+      expect(codeFromQr(' ab2cd '), 'AB2CD');
+      for (final other in ['https://example.com/#AB2CD', 'WIFI:S:x;;', '']) {
+        expect(codeFromQr(other), isNull, reason: other);
+      }
+    });
+
     test('other links are ignored', () {
       for (final link in [
         'matekelch://login?code=ABCDE',
@@ -268,6 +276,25 @@ void main() {
         unawaited(vh.closeMic());
         wait(20);
         expect(engines.map((e) => e.alive), [0, 0, 0]);
+      }),
+    );
+
+    test(
+      'the open mic follows its player to another seat',
+      () => run(() {
+        final h = host();
+        wait(1);
+        final a = guest('a');
+        wait(3);
+        final vh = voiceOf(h, FakeEngine()), va = voiceOf(a, FakeEngine());
+        unawaited(va.toggleMic());
+        wait(1);
+        expect(vh.talking, {1});
+        h.moveSeat(1, 3);
+        wait(0.5);
+        va.seatChanged(); // As the screen does.
+        wait(0.5);
+        expect(vh.talking, {3});
       }),
     );
 

@@ -24,3 +24,11 @@ String? codeFromLink(Uri link) {
   }.toUpperCase();
   return _code.hasMatch(found) ? found : null;
 }
+
+/// The room code in a scanned QR code, or null when it is something else.
+String? codeFromQr(String text) {
+  final trimmed = text.trim();
+  if (_code.hasMatch(trimmed.toUpperCase())) return trimmed.toUpperCase();
+  final link = Uri.tryParse(trimmed);
+  return link == null ? null : codeFromLink(link);
+}

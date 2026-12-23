@@ -106,9 +106,21 @@ class ResultPanel extends StatelessWidget {
                   ),
                 ),
               const SizedBox(height: AppTokens.md),
-              if (over)
-                FilledButton(onPressed: onHome, child: Text(s.home))
-              else if (session.isHost)
+              if (over) ...[
+                if (session.isHost)
+                  FilledButton(
+                    onPressed: session.playAgain,
+                    child: Text(s.playAgain),
+                  )
+                else
+                  Text(
+                    s.waitingAgain,
+                    textAlign: TextAlign.center,
+                    style: context.text.bodyMedium,
+                  ),
+                const SizedBox(height: AppTokens.sm),
+                OutlinedButton(onPressed: onHome, child: Text(s.home)),
+              ] else if (session.isHost)
                 FilledButton(
                   onPressed: session.nextRound,
                   child: Text(s.nextRound),
@@ -136,12 +148,25 @@ void showScores(BuildContext context, GameSession session) =>
       constraints: const BoxConstraints(maxWidth: 520),
       builder: (context) => ListenableBuilder(
         listenable: session,
-        builder: (context, _) => DraggableScrollableSheet(
-          expand: false,
-          initialChildSize: 0.7,
-          maxChildSize: 0.95,
-          builder: (_, controller) => _ScoreTable(session, controller),
-        ),
+        builder: (context, _) {
+          if (session.view == null) {
+            // The host went back to the room, where there are no scores.
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!context.mounted) return;
+              final route = ModalRoute.of(context);
+              if (route?.isActive ?? false) {
+                Navigator.of(context).removeRoute(route!);
+              }
+            });
+            return const SizedBox.shrink();
+          }
+          return DraggableScrollableSheet(
+            expand: false,
+            initialChildSize: 0.7,
+            maxChildSize: 0.95,
+            builder: (_, controller) => _ScoreTable(session, controller),
+          );
+        },
       ),
     );
 

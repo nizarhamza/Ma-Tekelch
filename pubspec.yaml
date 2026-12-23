@@ -1,7 +1,7 @@
 name: yakel
 description: "Ma Tekelch, a Tunisian card game for 4 players, offline or online."
 publish_to: 'none'
-version: 0.4.0+4
+version: 0.5.0+5
 
 environment:
   sdk: ^3.12.0
@@ -14,6 +14,7 @@ dependencies:
     sdk: flutter
   flutter_webrtc: ^1.8.0
   http: ^1.7.0
+  mobile_scanner: ^7.5.1
   qr_flutter: ^4.1.0
   share_plus: ^13.3.1
   shared_preferences: ^2.5.6

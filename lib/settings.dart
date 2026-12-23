@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:clock/clock.dart';
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'session/session.dart';
@@ -16,6 +16,9 @@ class Settings extends ChangeNotifier {
           AppLanguage.forDevice(
             WidgetsBinding.instance.platformDispatcher.locale,
           ),
+      themeMode =
+          ThemeMode.values.asNameMap()[_prefs.getString('theme')] ??
+          ThemeMode.system,
       name = _prefs.getString('name') ?? '',
       lastCode = _prefs.getString('lastCode') ?? '',
       owner = _prefs.getString('owner'),
@@ -53,6 +56,9 @@ class Settings extends ChangeNotifier {
 
   final SharedPreferences _prefs;
   AppLanguage language;
+
+  /// Light, dark, or whatever the phone uses.
+  ThemeMode themeMode;
   String name;
   String lastCode;
 
@@ -125,6 +131,12 @@ class Settings extends ChangeNotifier {
   void setLanguage(AppLanguage value) {
     language = value;
     _prefs.setString('language', value.name);
+    notifyListeners();
+  }
+
+  void setThemeMode(ThemeMode value) {
+    themeMode = value;
+    _prefs.setString('theme', value.name);
     notifyListeners();
   }
 

@@ -7,9 +7,10 @@ import 'card_widgets.dart';
 import 'strings.dart';
 import 'theme.dart';
 
-/// The king of hearts on his plinth, in a ring of gold. Everything is drawn,
-/// so it stays sharp on any screen and adds nothing to the download.
-class HeroArt extends StatelessWidget {
+/// The king of hearts above his plinth, in a ring of gold. He floats and turns
+/// for as long as he is on screen. Everything is drawn, so it stays sharp on
+/// any screen and adds nothing to the download.
+class HeroArt extends StatefulWidget {
   const HeroArt({super.key, required this.width});
   final double width;
 
@@ -17,68 +18,163 @@ class HeroArt extends StatelessWidget {
   static const ratio = 1.36;
 
   @override
+  State<HeroArt> createState() => _HeroArtState();
+}
+
+class _HeroArtState extends State<HeroArt> with TickerProviderStateMixin {
+  late final _arrival = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1400),
+  );
+
+  /// One turn to each side and back.
+  late final _sway = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 6),
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _arrival.value = 1;
+      _sway
+        ..stop()
+        ..value = 0;
+      return;
+    }
+    if (_arrival.value == 0) _arrival.forward();
+    if (!_sway.isAnimating) _sway.repeat();
+  }
+
+  @override
+  void dispose() {
+    _arrival.dispose();
+    _sway.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    final size = Size(width, width * ratio);
+    final gold = tokens.leaf;
+    final width = widget.width;
+    final size = Size(width, width * HeroArt.ratio);
     final center = Offset(width * 0.5, width * 0.56);
     final radius = width * 0.43;
     final ground = center.dy + radius * 0.93;
     final cardWidth = width * 0.5;
     return ExcludeSemantics(
-      child: RepaintBoundary(
-        child: TweenAnimationBuilder<double>(
-          tween: Tween(begin: 0, end: 1),
-          duration: context.motion(1400),
-          builder: (context, t, _) {
-            final rise = Curves.easeOutCubic.transform(
-              ((t - 0.15) / 0.6).clamp(0, 1),
-            );
-            return SizedBox.fromSize(
-              size: size,
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Positioned.fill(
-                    child: CustomPaint(
-                      painter: _ScenePainter(
-                        center: center,
-                        radius: radius,
-                        ground: ground,
-                        ring: Curves.easeInOutCubic.transform(
-                          (t / 0.8).clamp(0, 1),
-                        ),
-                        tokens: tokens,
-                        gold: context.colors.primary,
-                        night: context.colors.surface,
+      child: SizedBox.fromSize(
+        size: size,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            // Costly to draw, so it is kept apart from what always moves.
+            Positioned.fill(
+              child: RepaintBoundary(
+                child: AnimatedBuilder(
+                  animation: _arrival,
+                  builder: (context, _) => CustomPaint(
+                    painter: _ScenePainter(
+                      center: center,
+                      radius: radius,
+                      ground: ground,
+                      ring: Curves.easeInOutCubic.transform(
+                        (_arrival.value / 0.8).clamp(0, 1),
                       ),
+                      tokens: tokens,
+                      gold: gold,
+                      night: context.colors.surface,
                     ),
                   ),
-                  Positioned(
-                    left: center.dx - cardWidth / 2,
-                    top:
-                        ground -
-                        cardWidth * cardRatio +
-                        width * 0.015 +
-                        (1 - rise) * width * 0.08,
-                    child: Opacity(
-                      opacity: rise,
-                      child: Transform(
-                        alignment: Alignment.bottomCenter,
-                        transform: Matrix4.identity()
-                          ..setEntry(3, 2, 0.0016)
-                          ..rotateY(-0.32),
-                        child: _BlackKing(width: cardWidth),
-                      ),
-                    ),
-                  ),
-                ],
+                ),
               ),
-            );
-          },
+            ),
+            Positioned.fill(
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  painter: _SparkPainter(
+                    _sway,
+                    center: center,
+                    radius: radius,
+                    color: tokens.dust,
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              left: center.dx - cardWidth / 2,
+              top: ground - cardWidth * cardRatio + width * 0.015,
+              child: RepaintBoundary(
+                child: AnimatedBuilder(
+                  animation: Listenable.merge([_arrival, _sway]),
+                  child: _KingCard(width: cardWidth),
+                  builder: (context, child) {
+                    final rise = Curves.easeOutCubic.transform(
+                      ((_arrival.value - 0.15) / 0.6).clamp(0, 1),
+                    );
+                    final turn = _sway.value * 2 * pi;
+                    // Twice up and down for each turn from side to side.
+                    final float = (1 - cos(turn * 2)) / 2;
+                    return Opacity(
+                      opacity: rise,
+                      child: Transform.translate(
+                        offset: Offset(
+                          0,
+                          (1 - rise) * width * 0.08 - float * width * 0.045,
+                        ),
+                        child: Transform(
+                          alignment: Alignment.bottomCenter,
+                          transform: Matrix4.identity()
+                            ..setEntry(3, 2, 0.0016)
+                            ..rotateY(-0.32 * cos(turn) - 0.2 * sin(turn))
+                            ..rotateZ(0.03 * sin(turn)),
+                          child: child,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
+}
+
+/// Sparks that run around the ring.
+class _SparkPainter extends CustomPainter {
+  _SparkPainter(
+    this.time, {
+    required this.center,
+    required this.radius,
+    required this.color,
+  }) : super(repaint: time);
+  final Animation<double> time;
+  final Offset center;
+  final double radius;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    for (var i = 0; i < 3; i++) {
+      for (var tail = 0; tail < 14; tail++) {
+        final angle = (time.value + i / 3) * 2 * pi - tail * 0.035;
+        canvas.drawCircle(
+          center + Offset(cos(angle), sin(angle)) * radius,
+          radius * 0.018 * (1 - tail / 16),
+          Paint()..color = color.withValues(alpha: 0.9 * (1 - tail / 14)),
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_SparkPainter old) =>
+      old.center != center || old.radius != radius || old.color != color;
 }
 
 class _ScenePainter extends CustomPainter {
@@ -142,10 +238,10 @@ class _ScenePainter extends CustomPainter {
         gold,
         gold.withValues(alpha: 0.25),
         gold.withValues(alpha: 0.7),
-        tokens.goldLight,
+        tokens.dust,
         gold.withValues(alpha: 0.3),
         gold,
-        tokens.goldLight,
+        tokens.dust,
         gold,
       ],
       stops: const [0, 0.14, 0.36, 0.5, 0.64, 0.76, 0.88, 1],
@@ -187,7 +283,7 @@ class _ScenePainter extends CustomPainter {
       canvas.drawCircle(
         center + Offset(cos(angle), sin(angle)) * (radius + out),
         dot,
-        Paint()..color = tokens.goldLight.withValues(alpha: alpha),
+        Paint()..color = tokens.dust.withValues(alpha: alpha),
       );
     }
 
@@ -298,16 +394,21 @@ class _ScenePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_ScenePainter old) =>
-      old.ring != ring || old.radius != radius || old.center != center;
+      old.ring != ring ||
+      old.radius != radius ||
+      old.center != center ||
+      old.tokens != tokens;
 }
 
-class _BlackKing extends StatelessWidget {
-  const _BlackKing({required this.width});
+class _KingCard extends StatelessWidget {
+  const _KingCard({required this.width});
   final double width;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
+    // Black at night, white by day, where the gold must be deeper to show.
+    final light = context.colors.brightness == Brightness.light;
     final gold = context.colors.primary;
     final corner = Column(
       mainAxisSize: MainAxisSize.min,
@@ -359,7 +460,7 @@ class _BlackKing extends StatelessWidget {
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [tokens.table, tokens.tableEdge],
+            colors: [tokens.lacquer, tokens.lacquerEdge],
           ),
         ),
         child: Stack(
@@ -367,10 +468,10 @@ class _BlackKing extends StatelessWidget {
             Positioned.fill(
               child: CustomPaint(
                 painter: _EmblemPainter(
-                  light: tokens.goldLight,
-                  gold: gold,
-                  deep: tokens.goldDeep,
-                  ground: tokens.tableEdge,
+                  light: light ? tokens.leaf : tokens.goldLight,
+                  gold: light ? tokens.dust : gold,
+                  deep: light ? gold : tokens.goldDeep,
+                  ground: tokens.lacquerEdge,
                 ),
               ),
             ),

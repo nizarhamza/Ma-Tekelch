@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../session/session.dart';
 import '../session/voice.dart';
@@ -29,11 +30,13 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     session.addListener(_endVoice);
+    session.addListener(_followSeat);
   }
 
   @override
   void dispose() {
     session.removeListener(_endVoice);
+    session.removeListener(_followSeat);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -42,6 +45,14 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused) voice?.closeMic();
+  }
+
+  late int? _seat = session.seat;
+
+  void _followSeat() {
+    if (session.seat == _seat) return;
+    _seat = session.seat;
+    voice?.seatChanged();
   }
 
   void _endVoice() {
@@ -197,59 +208,66 @@ class _Lobby extends StatelessWidget {
     return Column(
       children: [
         Expanded(
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(
-              AppTokens.lg,
-              AppTokens.sm,
-              AppTokens.lg,
-              AppTokens.sm,
-            ),
-            children: [
-              Row(
-                children: [
-                  IconButton(
-                    tooltip: s.leave,
-                    onPressed: onLeave,
-                    icon: const Icon(Icons.arrow_back_rounded),
-                  ),
-                  const Spacer(),
-                  if (voice case final voice?) ...[
-                    SoundButton(voice),
-                    const SizedBox(width: AppTokens.xs),
-                    MicButton(voice),
-                    const SizedBox(width: AppTokens.xs),
-                  ],
-                  ChatButton(session, voice: voice),
-                ],
-              ),
-              const SizedBox(height: AppTokens.sm),
-              Text(s.shareCode, style: context.text.headlineSmall),
-              const SizedBox(height: AppTokens.md),
-              InvitePanel(session.code ?? ''),
-              const SizedBox(height: AppTokens.md),
-              for (final (i, seat) in session.seats.indexed) ...[
-                Panel(
-                  padding: EdgeInsets.zero,
-                  child: ListTile(
-                    leading: Icon(
-                      seat.kind == SeatKind.open
-                          ? Icons.event_seat_outlined
-                          : Icons.person_rounded,
-                      color: seat.kind == SeatKind.open
-                          ? context.colors.outline
-                          : context.colors.primary,
-                    ),
-                    title: Text(
-                      seat.kind == SeatKind.open ? s.openSeat : seat.name,
-                      style: seat.kind == SeatKind.open
-                          ? muted
-                          : context.text.titleMedium,
-                    ),
-                    trailing: voice == null ? null : TalkingMark(voice!, i),
-                  ),
+          child: CustomScrollView(
+            slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppTokens.lg,
+                  AppTokens.sm,
+                  AppTokens.lg,
+                  0,
                 ),
-                const SizedBox(height: AppTokens.sm),
-              ],
+                sliver: SliverList.list(
+                  children: [
+                    Row(
+                      children: [
+                        IconButton(
+                          tooltip: s.leave,
+                          onPressed: onLeave,
+                          icon: const Icon(Icons.arrow_back_rounded),
+                        ),
+                        const Spacer(),
+                        if (voice case final voice?) ...[
+                          SoundButton(voice),
+                          const SizedBox(width: AppTokens.xs),
+                          MicButton(voice),
+                          const SizedBox(width: AppTokens.xs),
+                        ],
+                        ChatButton(session, voice: voice),
+                      ],
+                    ),
+                    const SizedBox(height: AppTokens.sm),
+                    Text(s.shareCode, style: context.text.headlineSmall),
+                    const SizedBox(height: AppTokens.md),
+                    InvitePanel(session.code ?? ''),
+                    const SizedBox(height: AppTokens.md),
+                    if (session is HostSession) ...[
+                      Text(s.seatOrder, style: muted),
+                      const SizedBox(height: AppTokens.sm),
+                    ],
+                  ],
+                ),
+              ),
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: AppTokens.lg),
+                sliver: session is HostSession
+                    ? SliverReorderableList(
+                        itemCount: session.seats.length,
+                        onReorderItem: session.moveSeat,
+                        onReorderStart: (_) => HapticFeedback.mediumImpact(),
+                        itemBuilder: (context, i) =>
+                            ReorderableDelayedDragStartListener(
+                              key: ObjectKey(session.seats[i]),
+                              index: i,
+                              child: _SeatRow(session, i, voice: voice),
+                            ),
+                      )
+                    : SliverList.builder(
+                        itemCount: session.seats.length,
+                        itemBuilder: (context, i) =>
+                            _SeatRow(session, i, voice: voice),
+                      ),
+              ),
             ],
           ),
         ),
@@ -273,6 +291,77 @@ class _Lobby extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Who sits where. Play goes from the first row to the last.
+class _SeatRow extends StatelessWidget {
+  const _SeatRow(this.session, this.index, {required this.voice});
+  final GameSession session;
+  final int index;
+  final VoiceRoom? voice;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Strings.of(context);
+    final colors = context.colors;
+    final seat = session.seats[index];
+    final open = seat.kind == SeatKind.open;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppTokens.sm),
+      child: Panel(
+        padding: const EdgeInsets.only(left: AppTokens.base),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 56),
+          child: Row(
+            children: [
+              Text(
+                '${index + 1}',
+                style: context.text.titleMedium!.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(width: AppTokens.md),
+              Icon(
+                open
+                    ? Icons.event_seat_outlined
+                    : seat.online
+                    ? Icons.person_rounded
+                    : Icons.wifi_off_rounded,
+                semanticLabel: seat.online ? null : s.away,
+                color: open ? colors.outline : colors.primary,
+              ),
+              const SizedBox(width: AppTokens.md),
+              Expanded(
+                child: Text(
+                  open ? s.openSeat : seat.name,
+                  style: open
+                      ? context.text.bodyMedium!.copyWith(
+                          color: colors.onSurfaceVariant,
+                        )
+                      : context.text.titleMedium,
+                ),
+              ),
+              if (voice case final voice?) TalkingMark(voice, index),
+              if (session.isHost)
+                ReorderableDragStartListener(
+                  index: index,
+                  child: Padding(
+                    padding: const EdgeInsets.all(AppTokens.md),
+                    child: Icon(
+                      Icons.drag_handle_rounded,
+                      semanticLabel: s.moveSeat,
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                )
+              else
+                const SizedBox(width: AppTokens.base),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

@@ -41,7 +41,7 @@ class InvitePanel extends StatelessWidget {
       padding: const EdgeInsets.all(AppTokens.md),
       child: QrImageView(
         data: inviteLink(code),
-        size: 116,
+        size: 148,
         padding: EdgeInsets.zero,
         semanticsLabel: s.qrLabel,
         eyeStyle: QrEyeStyle(
@@ -54,73 +54,76 @@ class InvitePanel extends StatelessWidget {
         ),
       ),
     );
-    final share = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    final gold = IconButton.styleFrom(
+      foregroundColor: context.colors.primary,
+      side: BorderSide(color: context.colors.outline),
+    );
+    final ways = Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          s.qrHint,
-          style: context.text.bodyMedium!.copyWith(
-            color: context.colors.onSurfaceVariant,
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: SelectableText(
+            code,
+            style: context.text.titleLarge!.copyWith(
+              letterSpacing: 3,
+              color: context.colors.primary,
+            ),
           ),
         ),
-        const SizedBox(height: AppTokens.md),
-        Builder(
-          builder: (context) => OutlinedButton.icon(
-            onPressed: () => _share(context),
-            style: OutlinedButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: AppTokens.md),
+        const SizedBox(height: AppTokens.xs),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            IconButton.outlined(
+              tooltip: s.copyCode,
+              style: gold,
+              icon: const Icon(Icons.copy_rounded, size: 20),
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: code));
+                ScaffoldMessenger.of(
+                  context,
+                ).showSnackBar(SnackBar(content: Text(s.copied)));
+              },
             ),
-            icon: const Icon(Icons.share_rounded),
-            label: Text(s.shareLink, textAlign: TextAlign.center),
+            const SizedBox(width: AppTokens.xs),
+            Builder(
+              builder: (context) => IconButton.outlined(
+                tooltip: s.shareLink,
+                style: gold,
+                icon: const Icon(Icons.share_rounded, size: 20),
+                onPressed: () => _share(context),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppTokens.xs),
+        Text(
+          s.qrHint,
+          textAlign: TextAlign.center,
+          style: context.text.bodySmall!.copyWith(
+            color: context.colors.onSurfaceVariant,
           ),
         ),
       ],
     );
     return Panel(
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: SelectableText(
-                    code,
-                    style: context.text.displayMedium!.copyWith(
-                      letterSpacing: 6,
-                      color: context.colors.primary,
-                    ),
-                  ),
-                ),
-              ),
-              IconButton(
-                tooltip: s.copyCode,
-                icon: const Icon(Icons.copy_rounded),
-                onPressed: () {
-                  Clipboard.setData(ClipboardData(text: code));
-                  ScaffoldMessenger.of(
-                    context,
-                  ).showSnackBar(SnackBar(content: Text(s.copied)));
-                },
-              ),
-            ],
-          ),
-          const SizedBox(height: AppTokens.sm),
-          if (AppTokens.stacked(context)) ...[
-            qr,
-            const SizedBox(height: AppTokens.md),
-            share,
-          ] else
-            Row(
+      padding: const EdgeInsets.all(AppTokens.md),
+      child: AppTokens.stacked(context)
+          ? Column(
               children: [
                 qr,
-                const SizedBox(width: AppTokens.base),
-                Expanded(child: share),
+                const SizedBox(height: AppTokens.md),
+                ways,
+              ],
+            )
+          : Row(
+              children: [
+                qr,
+                const SizedBox(width: AppTokens.md),
+                Expanded(child: ways),
               ],
             ),
-        ],
-      ),
     );
   }
 }
@@ -197,11 +200,19 @@ class TalkingMark extends StatelessWidget {
       if (!voice.talking.contains(seat)) return const SizedBox.shrink();
       final s = Strings.of(context);
       final lost = voice.unreachable.contains(seat);
-      return Icon(
+      final icon = Icon(
         lost ? Icons.hearing_disabled_rounded : Icons.mic_rounded,
         size: size,
         semanticLabel: lost ? s.notHeard : s.talking,
         color: lost ? context.colors.error : context.colors.primary,
+      );
+      if (!lost) return icon;
+      return Tooltip(
+        message: s.notHeardWhy,
+        triggerMode: TooltipTriggerMode.tap,
+        showDuration: const Duration(seconds: 5),
+        excludeFromSemantics: true,
+        child: icon,
       );
     },
   );
@@ -249,10 +260,7 @@ class _ChatButtonState extends State<ChatButton> {
       final read = _lastRead == null ? -1 : chat.lastIndexOf(_lastRead!);
       final unread = _open
           ? 0
-          : chat
-                .skip(read + 1)
-                .where((m) => m.seat != widget.session.seat)
-                .length;
+          : chat.skip(read + 1).where((m) => !m.mine).length;
       return IconButton(
         tooltip: unread == 0 ? s.chat : s.unread(unread),
         color: context.colors.onSurfaceVariant,
@@ -340,11 +348,8 @@ class _ChatSheetState extends State<ChatSheet> {
                     reverse: true,
                     padding: const EdgeInsets.all(AppTokens.base),
                     itemCount: chat.length,
-                    itemBuilder: (context, i) => _Bubble(
-                      chat[chat.length - 1 - i],
-                      mine:
-                          chat[chat.length - 1 - i].seat == widget.session.seat,
-                    ),
+                    itemBuilder: (context, i) =>
+                        _Bubble(chat[chat.length - 1 - i]),
                   );
                 },
               ),
@@ -389,9 +394,9 @@ class _ChatSheetState extends State<ChatSheet> {
 }
 
 class _Bubble extends StatelessWidget {
-  const _Bubble(this.message, {required this.mine});
+  const _Bubble(this.message);
   final ChatMessage message;
-  final bool mine;
+  bool get mine => message.mine;
 
   @override
   Widget build(BuildContext context) => Align(
@@ -467,7 +472,7 @@ class _ChatToastState extends State<ChatToast> {
     final last = widget.session.chat.lastOrNull;
     if (last == null || identical(last, _seen)) return;
     _seen = last;
-    if (last.seat == widget.session.seat) return;
+    if (last.mine) return;
     _hide?.cancel();
     _hide = Timer(const Duration(seconds: 5), () {
       if (mounted) setState(() => _shown = null);

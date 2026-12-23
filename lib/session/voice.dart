@@ -151,6 +151,13 @@ class VoiceRoom extends ChangeNotifier {
 
   void _announce() => _send({'k': 'on', 'seat': _seat()});
 
+  /// The host moved this player to another seat.
+  void seatChanged() {
+    if (_closed) return;
+    if (_micOn) _announce();
+    notifyListeners();
+  }
+
   void _drop(VoicePeer? peer) {
     if (peer == null) return;
     peer.onChange = null;
