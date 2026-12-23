@@ -128,8 +128,7 @@ class Updater extends ChangeNotifier {
   Future<void> _fetchAhead(Release wanted, {required bool metered}) async {
     try {
       final file = await _file(wanted);
-      final complete = file.existsSync() && file.lengthSync() == wanted.size;
-      if (metered && !complete) return;
+      if (metered && !_complete(wanted, file)) return;
       progress = 0;
       _set(UpdateState.downloading);
       await _download(wanted, file);
@@ -141,6 +140,9 @@ class Updater extends ChangeNotifier {
     }
   }
 
+  bool _complete(Release wanted, File file) =>
+      file.existsSync() && file.lengthSync() == wanted.size;
+
   Future<void> install() async {
     final wanted = release;
     if (wanted == null ||
@@ -148,10 +150,13 @@ class Updater extends ChangeNotifier {
         state == UpdateState.installing) {
       return;
     }
+    final ready = state == UpdateState.ready;
     progress = 0;
-    _set(UpdateState.downloading);
+    _set(ready ? UpdateState.installing : UpdateState.downloading);
     try {
       final file = await _file(wanted);
+      // The system may have cleared the file since. Checked again in any case.
+      if (ready && !_complete(wanted, file)) _set(UpdateState.downloading);
       await _download(wanted, file);
       _set(UpdateState.installing);
       await _channel.invokeMethod<void>('install', file.path);
@@ -165,11 +170,16 @@ class Updater extends ChangeNotifier {
     var failures = 0;
     while (true) {
       final have = file.existsSync() ? file.lengthSync() : 0;
-      if (have == wanted.size) break;
+      if (have == wanted.size) {
+        progress = 1;
+        if (!_disposed) notifyListeners();
+        break;
+      }
       if (have > wanted.size) {
         file.deleteSync();
         continue;
       }
+      progress = have / wanted.size;
       IOSink? sink;
       var got = 0;
       try {

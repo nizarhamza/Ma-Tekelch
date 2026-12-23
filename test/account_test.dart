@@ -328,8 +328,11 @@ void main() {
         expect(folder.listSync(), hasLength(metered ? 0 : 1));
         expect(calls.map((c) => c.method), isNot(contains('install')));
         if (!metered) {
+          final states = <UpdateState>{};
+          u.addListener(() => states.add(u.state));
           await u.install();
           expect(calls.last.method, 'install');
+          expect(states, {UpdateState.installing}, reason: 'nothing to load');
         }
         u.dispose();
       }
