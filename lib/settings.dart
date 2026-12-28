@@ -24,6 +24,8 @@ class Settings extends ChangeNotifier {
       pureBlack = _prefs.getBool('pureBlack') ?? false,
       sounds = _prefs.getBool('sounds') ?? true,
       music = _prefs.getBool('music') ?? true,
+      autoTake = _prefs.getBool('autoTake') ?? false,
+      autoPlay = _prefs.getBool('autoPlay') ?? true,
       notifications = _prefs.getBool('notifications') ?? true,
       moveSecret = _prefs.getString('moveSecret'),
       name = _prefs.getString('name') ?? '',
@@ -74,6 +76,12 @@ class Settings extends ChangeNotifier {
 
   /// Whether the cards and signals of the game are heard, and its music.
   bool sounds, music;
+
+  /// Whether the rest is picked up without a tap once nothing can be avoided.
+  bool autoTake;
+
+  /// Whether a card is played without a tap when it is the only one allowed.
+  bool autoPlay;
 
   /// Whether the phone tells about messages and invitations of friends.
   bool notifications;
@@ -179,6 +187,18 @@ class Settings extends ChangeNotifier {
   void setMusic(bool value) {
     music = value;
     _prefs.setBool('music', value);
+    notifyListeners();
+  }
+
+  void setAutoTake(bool value) {
+    autoTake = value;
+    _prefs.setBool('autoTake', value);
+    notifyListeners();
+  }
+
+  void setAutoPlay(bool value) {
+    autoPlay = value;
+    _prefs.setBool('autoPlay', value);
     notifyListeners();
   }
 

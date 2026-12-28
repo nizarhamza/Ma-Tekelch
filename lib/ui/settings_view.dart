@@ -4,9 +4,9 @@ import 'package:flutter/services.dart';
 import '../account.dart';
 import '../settings.dart';
 import '../social.dart';
-import '../sound.dart';
 import '../updater.dart';
 import 'account_view.dart';
+import 'game_switches.dart';
 import 'panels.dart';
 import 'strings.dart';
 import 'theme.dart';
@@ -136,28 +136,9 @@ class _SettingsViewState extends State<SettingsView> {
           ),
         ],
         SectionLabel(s.soundTitle),
-        for (final (title, hint, value, change) in [
-          (
-            s.soundEffects,
-            s.soundEffectsHint,
-            settings.sounds,
-            settings.setSounds,
-          ),
-          if (SoundScope.of(context)?.hasMusic ?? false)
-            (s.music, s.musicHint, settings.music, settings.setMusic),
-        ])
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(title),
-            subtitle: Text(
-              hint,
-              style: context.text.bodyMedium!.copyWith(
-                color: context.colors.onSurfaceVariant,
-              ),
-            ),
-            value: value,
-            onChanged: change,
-          ),
+        SoundSwitches(settings),
+        SectionLabel(s.gameTitle),
+        AutoSwitches(settings),
         if (widget.social case final social?) ...[
           SectionLabel(s.notifications),
           SwitchListTile(

@@ -8,8 +8,10 @@ import '../game/cards.dart';
 import '../game/engine.dart';
 import '../session/session.dart';
 import '../session/voice.dart';
+import '../settings.dart';
 import '../sound.dart';
 import 'card_widgets.dart';
+import 'game_switches.dart';
 import 'mode_circle.dart';
 import 'mode_icon.dart';
 import 'room_tools.dart';
@@ -20,10 +22,20 @@ import 'theme.dart';
 
 /// The table during a game: opponents, middle, status line and own hand.
 class TableView extends StatefulWidget {
-  const TableView(this.session, {super.key, required this.onLeave, this.voice});
+  const TableView(
+    this.session, {
+    super.key,
+    required this.onLeave,
+    this.voice,
+    this.settings,
+  });
   final GameSession session;
   final VoiceRoom? voice;
+  final Settings? settings;
   final VoidCallback onLeave;
+
+  /// Between the turn and picking up the rest by itself.
+  static const takeDelay = Duration(milliseconds: 1500);
 
   @override
   State<TableView> createState() => _TableViewState();
@@ -79,21 +91,29 @@ class _TableViewState extends State<TableView> with TickerProviderStateMixin {
         )..addStatusListener((status) {
           if (status != AnimationStatus.completed) return;
           setState(() {});
+          _planTake();
           _hearTurn();
         });
+    widget.settings?.addListener(_settingsChanged);
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _noticeRound();
+    _planTake();
     _hear();
   }
 
   @override
   void didUpdateWidget(TableView old) {
     super.didUpdateWidget(old);
+    if (old.settings != widget.settings) {
+      old.settings?.removeListener(_settingsChanged);
+      widget.settings?.addListener(_settingsChanged);
+    }
     _noticeRound();
+    _planTake();
     _hear();
   }
 
@@ -123,13 +143,13 @@ class _TableViewState extends State<TableView> with TickerProviderStateMixin {
     _hearTurn();
   }
 
-  /// Not for a card or a mode that is chosen by itself.
+  /// Not for what happens by itself: a single card, a last mode, the rest.
   void _hearTurn() {
     final awaited =
         !_dealing &&
         !_revealing &&
-        (view.playable.length > 1 ||
-            view.myChoice && view.modesLeft(view.seat).length > 1);
+        !_takesByItself &&
+        (_mustPlay || view.myChoice && view.modesLeft(view.seat).length > 1);
     if (awaited && !_awaited) _sounds?.play(Sound.turn);
     _awaited = awaited;
   }
@@ -173,6 +193,7 @@ class _TableViewState extends State<TableView> with TickerProviderStateMixin {
     final arrived = Deal.arrived(_deal.value);
     if (arrived == _arrived) return;
     setState(() => _arrived = arrived);
+    _planTake();
     _hearTurn();
   }
 
@@ -181,6 +202,8 @@ class _TableViewState extends State<TableView> with TickerProviderStateMixin {
     _deal.dispose();
     _reveal.dispose();
     _hintTimer?.cancel();
+    _takeTimer?.cancel();
+    widget.settings?.removeListener(_settingsChanged);
     super.dispose();
   }
 
@@ -212,6 +235,51 @@ class _TableViewState extends State<TableView> with TickerProviderStateMixin {
     _hintTimer?.cancel();
     _hintText = null;
     session.playCard(card);
+  }
+
+  Timer? _takeTimer;
+  int? _takeStep;
+  bool _settingsOpen = false;
+
+  /// The game waits for a card of this player, and does not play it for them.
+  bool get _mustPlay => view.playable.length > (session.autoPlay ? 1 : 0);
+
+  /// The player wants it, and there is nothing left to decide.
+  bool get _takesByItself =>
+      (widget.settings?.autoTake ?? false) &&
+      view.takesAll &&
+      _mustPlay &&
+      !_dealing &&
+      !_revealing;
+
+  /// Picks up the rest in a moment, so that the last trick is seen before.
+  void _planTake() {
+    // Whoever tries the switch keeps the time to change it back.
+    if (!_takesByItself || _settingsOpen) {
+      _takeTimer?.cancel();
+      _takeStep = null;
+    } else if (_takeStep != view.step) {
+      _takeStep = view.step;
+      _takeTimer?.cancel();
+      _takeTimer = Timer(TableView.takeDelay, () {
+        _takeStep = null;
+        if (_takesByItself) _takeAll();
+      });
+    }
+  }
+
+  void _settingsChanged() {
+    setState(() {});
+    _planTake();
+  }
+
+  Future<void> _openSettings(Settings settings) async {
+    _settingsOpen = true;
+    _planTake();
+    await showTableSettings(context, settings);
+    if (!mounted) return;
+    _settingsOpen = false;
+    _planTake();
   }
 
   /// Asks first when this player could still avoid something.
@@ -251,6 +319,7 @@ class _TableViewState extends State<TableView> with TickerProviderStateMixin {
     if (session.waitingForHost) return s.waitingHost;
     if (_dealing) return s.dealing;
     if (_hint != null) return _hint!;
+    if (_takesByItself) return s.takingAll;
     final me = view.seat;
     String name(int seat) => session.seats[seat].name;
     if (_revealing) {
@@ -293,6 +362,10 @@ class _TableViewState extends State<TableView> with TickerProviderStateMixin {
         _Header(
           session,
           onLeave: widget.onLeave,
+          onSettings: switch (widget.settings) {
+            final settings? => () => _openSettings(settings),
+            null => null,
+          },
           modeKey: _modeKey,
           revealing: _revealing,
         ),
@@ -381,8 +454,9 @@ class _TableViewState extends State<TableView> with TickerProviderStateMixin {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             if (session.transport != null) ChatToast(session),
-                            // A single card is played by itself.
-                            if (view.playable.length > 1 &&
+                            // Of no use for the last card.
+                            if (_mustPlay &&
+                                view.hand.length > 1 &&
                                 !_dealing &&
                                 !_revealing)
                               Padding(
@@ -886,11 +960,13 @@ class _Header extends StatelessWidget {
   const _Header(
     this.session, {
     required this.onLeave,
+    required this.onSettings,
     required this.modeKey,
     required this.revealing,
   });
   final GameSession session;
   final VoidCallback onLeave;
+  final VoidCallback? onSettings;
   final Key modeKey;
 
   /// Keeps the place of the mode free until it arrives there.
@@ -925,18 +1001,26 @@ class _Header extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  mode == null || revealing
-                      ? s.round(view.roundNumber)
-                      : s.mode(mode),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: context.text.titleLarge,
+                // The longest mode has to fit on a small phone.
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(
+                    mode == null || revealing
+                        ? s.round(view.roundNumber)
+                        : s.mode(mode),
+                    maxLines: 1,
+                    style: context.text.titleLarge,
+                  ),
                 ),
                 if (mode != null && !revealing || session.code != null)
                   Text(
                     [
-                      if (mode != null && !revealing) s.round(view.roundNumber),
+                      // Leaves room for the code.
+                      if (mode != null && !revealing)
+                        session.code == null
+                            ? s.round(view.roundNumber)
+                            : '${view.roundNumber} / 20',
                       if (session.code != null) session.code!,
                     ].join('   '),
                     maxLines: 1,
@@ -958,6 +1042,12 @@ class _Header extends StatelessWidget {
             onPressed: () => showScores(context, session),
             icon: const Icon(Icons.leaderboard_rounded),
           ),
+          if (onSettings != null)
+            IconButton(
+              tooltip: s.settings,
+              onPressed: onSettings,
+              icon: const Icon(Icons.tune_rounded),
+            ),
         ],
       ),
     );

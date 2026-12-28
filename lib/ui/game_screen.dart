@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../session/session.dart';
 import '../session/voice.dart';
+import '../settings.dart';
 import '../sound.dart';
 import 'bot_levels.dart';
 import 'card_widgets.dart';
@@ -14,8 +15,11 @@ import 'theme.dart';
 
 /// Shows a session in whatever state it is: lobby, table or problem.
 class GameScreen extends StatefulWidget {
-  const GameScreen(this.session, {super.key, this.voice});
+  const GameScreen(this.session, {super.key, this.voice, this.settings});
   final GameSession session;
+
+  /// Can be changed at the table.
+  final Settings? settings;
 
   /// Null when playing alone.
   final VoiceRoom? voice;
@@ -32,6 +36,8 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _obey();
+    widget.settings?.addListener(_obey);
     session.addListener(_endVoice);
     session.addListener(_followSeat);
     session.addListener(_hearRoom);
@@ -41,8 +47,11 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
     _chooseMusic();
   }
 
+  void _obey() => session.autoPlay = widget.settings?.autoPlay ?? true;
+
   @override
   void dispose() {
+    widget.settings?.removeListener(_obey);
     session.removeListener(_endVoice);
     session.removeListener(_followSeat);
     session.removeListener(_hearRoom);
@@ -174,6 +183,7 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
             child: switch (session.status) {
               SessionStatus.playing when session.view != null => TableView(
                 session,
+                settings: widget.settings,
                 // Nobody to talk to, after going on without the friends.
                 voice: session.transport == null ? null : voice,
                 onLeave: leave,

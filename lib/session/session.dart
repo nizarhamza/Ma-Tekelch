@@ -49,6 +49,7 @@ class Seat {
     this.id,
     this.online = true,
     this.level = BotLevel.medium,
+    this.autoPlay = true,
   });
 
   factory Seat.fromJson(Map<String, dynamic> json) => Seat(
@@ -58,6 +59,7 @@ class Seat {
     online: json['online'] as bool,
     // Unknown in games and rooms of older versions.
     level: BotLevel.values.asNameMap()[json['level']] ?? BotLevel.medium,
+    autoPlay: json['single'] as bool? ?? true,
   );
 
   SeatKind kind;
@@ -70,6 +72,9 @@ class Seat {
   /// Of the bot that sits here, or will if nobody takes this open seat. A bot
   /// that covers for a person is always medium.
   BotLevel level;
+
+  /// Of a guest: see [GameSession.autoPlay].
+  bool autoPlay;
   DateTime lastSeen = steadyNow();
 
   /// A bot plays this seat, for good or until the person reconnects.
@@ -80,6 +85,7 @@ class Seat {
     'name': name,
     'online': online,
     'level': level.name,
+    if (!autoPlay) 'single': false,
     if (withId) 'id': id,
   };
 }
@@ -190,6 +196,11 @@ abstract class GameSession extends ChangeNotifier {
   /// or the next round starts. Null when there is no limit.
   Duration? get timeLeft;
 
+  /// Whether the card of this player is played for them when it is the only
+  /// one allowed. A host with an older version of the app always does that.
+  bool get autoPlay;
+  set autoPlay(bool value);
+
   void chooseMode(GameMode mode);
   void playCard(PlayingCard card);
 
@@ -260,6 +271,11 @@ abstract class _Session extends GameSession {
   GameView? view;
   @override
   GameSession? replacement;
+
+  bool _autoPlay = true;
+
+  @override
+  bool get autoPlay => _autoPlay;
 
   DateTime? _deadline;
 
@@ -627,6 +643,20 @@ class HostSession extends _Session {
   bool get isHost => true;
 
   @override
+  set autoPlay(bool value) {
+    if (value == _autoPlay) return;
+    _autoPlay = value;
+    _replan(seat);
+  }
+
+  /// The player in [seat] wants something else than before.
+  void _replan(int seat) {
+    final engine = _engine;
+    if (engine == null || status != SessionStatus.playing) return;
+    if (engine.phase == Phase.playing && engine.turn == seat) _changed();
+  }
+
+  @override
   bool get reconnecting => _lostAt != null;
 
   Future<void> connect() async {
@@ -908,9 +938,11 @@ class HostSession extends _Session {
           first ? pace.reveal + pace.play : pace.play,
           () => _botTurn(engine, engine.turn),
         );
-      // Only one card may be played. It waits as long as a card of a bot, so
-      // that everybody sees the one before it.
-      case Phase.playing when engine.playable.length == 1:
+      // Only one card may be played, and the player leaves that to the app. It
+      // waits as long as a card of a bot, so that everybody sees the one before.
+      case Phase.playing
+          when engine.playable.length == 1 &&
+              (engine.turn == seat ? autoPlay : seats[engine.turn].autoPlay):
         after(
           pace.play,
           () =>
@@ -1110,6 +1142,11 @@ class HostSession extends _Session {
     if (index < 0) return;
     final seat = seats[index]..lastSeen = steadyNow();
     _followed = true;
+    final single = m['single'];
+    if (single is bool && single != seat.autoPlay) {
+      seat.autoPlay = single;
+      _replan(index);
+    }
     if (m['t'] == 'leave') {
       _vacate(index);
       _changed();
@@ -1262,7 +1299,8 @@ class HostSession extends _Session {
       seats[known]
         ..online = true
         ..lastSeen = steadyNow()
-        ..name = name;
+        ..name = name
+        ..autoPlay = m['single'] != false;
       _changed();
       return;
     }
@@ -1283,6 +1321,7 @@ class HostSession extends _Session {
       return;
     }
     _fill(seats[free], SeatKind.human, name, id: id);
+    seats[free].autoPlay = m['single'] != false;
     _changed();
   }
 
@@ -1353,6 +1392,7 @@ class HostSession extends _Session {
     ..name = name
     ..id = id
     ..online = true
+    ..autoPlay = true
     ..lastSeen = steadyNow();
 
   @override
@@ -1472,6 +1512,13 @@ class GuestSession extends _Session {
   bool get isHost => false;
 
   @override
+  set autoPlay(bool value) {
+    if (value == _autoPlay) return;
+    _autoPlay = value;
+    if (!_ended && _revision >= 0) _ping();
+  }
+
+  @override
   bool get waitingForHost => _waiting;
 
   @override
@@ -1502,7 +1549,14 @@ class GuestSession extends _Session {
           if (i == mine)
             Seat(SeatKind.human, s.name)
           else if (i != theirs)
-            Seat(s.kind, s.name, id: ids[i], online: s.online, level: s.level)
+            Seat(
+              s.kind,
+              s.name,
+              id: ids[i],
+              online: s.online,
+              level: s.level,
+              autoPlay: s.autoPlay,
+            )
           else if (!hostLeft)
             Seat(SeatKind.human, s.name, id: host, online: false)
           else if (_confirmed == null)
@@ -1606,7 +1660,12 @@ class GuestSession extends _Session {
   /// Says something to the host, and to nobody who claims to be it.
   void _tell(Message m) => transport.send({'id': id, 'host': ?_host, ...m});
 
-  void _join() => _tell({'t': 'join', 'v': protocolVersion, 'name': name});
+  void _join() => _tell({
+    't': 'join',
+    'v': protocolVersion,
+    'name': name,
+    'single': autoPlay,
+  });
 
   /// Whether [m] comes from the host. The first one that answers is the host,
   /// and stays it until it is gone and somebody at the table takes over.
@@ -1740,6 +1799,7 @@ class GuestSession extends _Session {
     hostSeat = theirs;
     _heard();
     _joining?.cancel();
+    final first = _beat == null;
     _beat ??= Timer.periodic(heartbeat, (_) {
       _ping();
       final silent = steadyNow().difference(_lastHeard);
@@ -1753,6 +1813,8 @@ class GuestSession extends _Session {
     _revision = revision;
     seat = mine;
     seats = chairs;
+    // The host may have let this player in without knowing it.
+    if (first && chairs[mine].autoPlay != autoPlay) _ping();
     _deadline = left == null
         ? null
         : steadyNow().add(Duration(milliseconds: left));
@@ -1826,6 +1888,7 @@ class GuestSession extends _Session {
     't': 'ping',
     'chat': _chatRun == _run || _chatRun == 0 ? _chatSeq : 0,
     'rev': _revision,
+    'single': autoPlay,
     if (_run != 0) 'run': _run,
   });
 
@@ -1958,7 +2021,9 @@ class Room extends GameSession {
   void _changed() {
     while (_now.replacement != null) {
       final old = _now..removeListener(_changed);
-      _now = old.replacement!..addListener(_changed);
+      _now = old.replacement!
+        ..autoPlay = old.autoPlay
+        ..addListener(_changed);
       // It is just telling its listeners, so not at once.
       scheduleMicrotask(old.dispose);
     }
@@ -2001,6 +2066,10 @@ class Room extends GameSession {
   void say(String text) => _now.say(text);
   @override
   void takeOver() => _now.takeOver();
+  @override
+  bool get autoPlay => _now.autoPlay;
+  @override
+  set autoPlay(bool value) => _now.autoPlay = value;
   @override
   void chooseMode(GameMode mode) => _now.chooseMode(mode);
   @override

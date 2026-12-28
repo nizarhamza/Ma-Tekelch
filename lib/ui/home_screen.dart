@@ -254,7 +254,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     // The game takes the place of the page that started it.
     await Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute<void>(
-        builder: (_) => GameScreen(session, voice: voice),
+        builder: (_) => GameScreen(session, voice: voice, settings: settings),
       ),
       (route) => !CreateTableScreen.replacedByGame(route),
     );

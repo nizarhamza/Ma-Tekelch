@@ -714,9 +714,9 @@ class Strings {
     'Downloading... $percent%',
   );
   String get updateInstalling => _t(
-    'Wafe9 3al installation ki Android yes2lek.',
-    'Accepte l\'installation quand Android te le demande.',
-    'Accept the installation when Android asks.',
+    'Wafe9 3al installation ki Android yes2lek. Ken Google y7eb yscanni el app, wafe9 zeda.',
+    'Accepte l\'installation quand Android te le demande. Si Google propose d\'analyser l\'application, accepte aussi.',
+    'Accept the installation when Android asks. If Google offers to scan the app, accept that too.',
   );
   String get updateFailed => _t(
     'El mise à jour ma kemletch.',
@@ -749,6 +749,32 @@ class Strings {
   );
   String get yourTurn => _t('Dawrek', 'À toi', 'Your turn');
   String get takeAll => _t('Koul el kol', 'Tout ramasser', 'Pick up all');
+  String get gameTitle => _t('El lo3ba', 'Partie', 'Game');
+  String get autoTake => _t(
+    'Koul el kol wa7dou',
+    'Tout ramasser automatiquement',
+    'Pick up all automatically',
+  );
+  String get autoTakeHint => _t(
+    'Ki ma 3adch tnajem tahreb men 7atta carta',
+    'Quand tu ne peux plus éviter aucune carte',
+    'Once you can no longer avoid any card',
+  );
+  String get autoPlay => _t(
+    'El carta el wa7da tetl3ab wa7adha',
+    'Jouer automatiquement une carte seule',
+    'Play a single card automatically',
+  );
+  String get autoPlayHint => _t(
+    'Ki 3andek ken carta wa7da tnajem tal3ebha',
+    'Quand une seule carte est permise',
+    'When only one card is allowed',
+  );
+  String get takingAll => _t(
+    'Takel el kol',
+    'Tu ramasses tout le reste',
+    'You pick up all the rest',
+  );
   String get takeAllTitle =>
       _t('Takel el kol?', 'Tout ramasser ?', 'Pick up everything?');
   String takeAllBody(int n) => _t(

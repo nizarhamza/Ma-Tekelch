@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yakel/game/engine.dart';
 import 'package:yakel/session/session.dart';
+import 'package:yakel/settings.dart';
 import 'package:yakel/ui/card_widgets.dart';
 import 'package:yakel/ui/game_screen.dart';
 import 'package:yakel/ui/strings.dart';
@@ -89,6 +90,7 @@ Widget table(
   double text = 1,
   Brightness brightness = Brightness.dark,
   bool pureBlack = false,
+  Settings? settings,
 }) => RepaintBoundary(
   key: shotKey,
   child: StringsScope(
@@ -102,7 +104,7 @@ Widget table(
         ).copyWith(textScaler: TextScaler.linear(text)),
         child: child!,
       ),
-      home: GameScreen(session),
+      home: GameScreen(session, settings: settings),
     ),
   ),
 );
