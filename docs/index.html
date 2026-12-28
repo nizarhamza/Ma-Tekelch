@@ -28,6 +28,11 @@
   a.main { color: #1c1300; border: 0; background: linear-gradient(135deg, #fbe3a6, #e9bc62 45%, #c98f2e) }
   a:focus-visible { outline: 3px solid #f6f1e6; outline-offset: 3px }
   small { display: block; margin-top: 20px; color: #a6abb0 }
+  details { margin-top: 24px; text-align: left; color: #a6abb0; font-size: 15px }
+  summary { padding: 12px 0; text-align: center; color: #e9bc62; cursor: pointer }
+  summary:focus-visible { outline: 3px solid #f6f1e6; outline-offset: 3px; border-radius: 8px }
+  ol { padding-left: 22px }
+  li { margin-top: 8px; text-wrap: pretty }
   [hidden] { display: none !important }
 </style>
 </head>
@@ -40,6 +45,15 @@
   <a class="button main" id="open" hidden>Open the app</a>
   <a class="button" id="get" href="https://github.com/nizarhamza/Ma-Tekelch/releases/latest">Download for Android</a>
   <small id="note">After installing, come back to this page and tap "Open the app".</small>
+  <details>
+    <summary id="help">Help with installing</summary>
+    <ol>
+      <li id="help1">Download the file whose name ends in "-phone.apk". If it does not install, take the one that ends in "-universal.apk".</li>
+      <li id="help2">Open the file. If Android asks, allow your browser to install apps.</li>
+      <li id="help3">Google may offer to scan the app, because it does not come from the Play Store. Accept, and wait for the result.</li>
+      <li id="help4">To be asked less often, open the Play Store, tap your picture, then Play Protect and its settings, and turn on "Improve harmful app detection". Leave Play Protect itself on.</li>
+    </ol>
+  </details>
 </main>
 <script>
   const french = (navigator.language || '').toLowerCase().startsWith('fr');
@@ -47,7 +61,12 @@
     document.documentElement.lang = 'fr';
     const text = { intro: 'Un jeu de cartes tunisien pour 4 joueurs.', label: 'Code de la table',
       open: 'Ouvrir l\'application', get: 'Télécharger pour Android',
-      note: 'Après l\'installation, reviens sur cette page et touche "Ouvrir l\'application".' };
+      note: 'Après l\'installation, reviens sur cette page et touche "Ouvrir l\'application".',
+      help: 'Aide à l\'installation',
+      help1: 'Télécharge le fichier dont le nom finit par "-phone.apk". S\'il ne s\'installe pas, prends celui qui finit par "-universal.apk".',
+      help2: 'Ouvre le fichier. Si Android le demande, autorise ton navigateur à installer des applications.',
+      help3: 'Google peut proposer d\'analyser l\'application, car elle ne vient pas du Play Store. Accepte, et attends le résultat.',
+      help4: 'Pour que la question revienne moins souvent, ouvre le Play Store, touche ta photo, puis Play Protect et ses paramètres, et active l\'amélioration de la détection des applications dangereuses. Laisse Play Protect activé.' };
     for (const id in text) document.getElementById(id).textContent = text[id];
   }
   function show() {

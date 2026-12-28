@@ -114,6 +114,28 @@ to work:
       flutter build apk --release --dart-define-from-file=supabase.json
       flutter build apk --release --target-platform android-arm64 --split-per-abi --dart-define-from-file=supabase.json
 
+### Test it before the players get it
+
+Google Play Protect may ask to scan every new file that does not come from the Play
+Store. Publish a version as a test release first, so that Google has a chance to
+see the file before the players do. The app and the download page only look at the
+latest full release, so nobody is offered a test release.
+
+1. Publish it as a pre-release, with both files:
+
+       gh release create v0.12.0 <the two files> --prerelease --title "Ma Tekelch 0.12.0" --notes "..."
+
+2. On your own phone, download the `-phone.apk` from that release and install it. When
+   Play Protect offers a scan, accept it. Then play a round.
+3. Offer the same files to everybody. Do not build them again: a new build is a new
+   file, which Google has not seen.
+
+       gh release edit v0.12.0 --prerelease=false --latest
+
+This can make the question rarer, but Google does not promise it. It only covers the
+file you installed: the `-universal.apk` is another one. Fewer releases help as well.
+The [download page](docs/index.html) explains the scan to the players.
+
 ## Sounds
 
 `tool/make_sounds.py` cuts everything in `assets/sounds` out of three recordings.
@@ -123,7 +145,7 @@ They are all in the public domain (CC0), so nobody has to be named, but thanks t
 kanun and [moxobna](https://freesound.org/people/moxobna/sounds/32260/) for the
 applause.
 
-They have a switch in the settings, and are silent while the phone is on silent or
+They have a switch in the settings and at the table, and are silent while the phone is on silent or
 vibrate. The app is ready for music as well, but has no track yet.
 
 ## Tests
