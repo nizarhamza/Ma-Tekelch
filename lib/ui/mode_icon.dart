@@ -241,7 +241,7 @@ class _King extends StatelessWidget {
         transform: Matrix4.identity()
           ..setEntry(3, 2, 0.16 / size)
           ..rotateY(0.75 * sin(at * 3 * pi) * (1 - at)),
-        child: LeafCard(GameMode.king, width: size / cardRatio),
+        child: LeafCard(width: size / cardRatio),
       ),
     ),
   );
