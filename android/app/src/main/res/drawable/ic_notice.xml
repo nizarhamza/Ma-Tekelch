@@ -1,0 +1,15 @@
+<!-- The crown of the cards. Android colours it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="116"
+    android:viewportHeight="116">
+    <group android:translateX="8" android:translateY="22">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M6,18L28,38L50,8L72,38L94,18L85,54L15,54Z M16,59L84,59L84,68L16,68Z"/>
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M6,7.5a5.5,5.5 0 1,0 0.01,0Z M50,-1.5a5.5,5.5 0 1,0 0.01,0Z M94,7.5a5.5,5.5 0 1,0 0.01,0Z"/>
+    </group>
+</vector>

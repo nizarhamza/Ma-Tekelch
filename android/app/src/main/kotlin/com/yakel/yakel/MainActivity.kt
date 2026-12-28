@@ -1,11 +1,14 @@
 package com.yakel.yakel
 
+import android.Manifest
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.net.ConnectivityManager
@@ -15,6 +18,8 @@ import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import kotlin.concurrent.thread
 
@@ -66,6 +71,34 @@ class MainActivity : FlutterActivity() {
                     "key" -> runCatching { deviceKey(call.arguments as String) }
                         .onSuccess { result.success(it) }
                         .onFailure { result.error("key", it.message, null) }
+                    "session" -> result.success(session.takeIf { it.exists() }?.readText())
+                    "setSession" -> runCatching { keepSession(call.arguments as String?) }
+                        .onSuccess { result.success(null) }
+                        .onFailure { result.error("session", it.message, null) }
+                    else -> result.notImplemented()
+                }
+            }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "matekelch/notices")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "ask" -> askForNotices(result)
+                    "watch" -> {
+                        val texts = call.arguments as Map<*, *>?
+                        Notices.watch(this, texts?.let { JSONObject(it) })
+                        result.success(null)
+                    }
+                    "seen" -> {
+                        Notices.seen(this, (call.arguments as Number).toLong())
+                        result.success(null)
+                    }
+                    "show" -> {
+                        Notices.show(this, JSONArray(call.arguments as List<*>))
+                        result.success(null)
+                    }
+                    "clear" -> {
+                        Notices.clear(this, call.arguments as String)
+                        result.success(null)
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -87,6 +120,50 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+    }
+
+    private val session get() = File(noBackupFilesDir, "session")
+
+    /** Complete or not at all: without it a player without an account loses the friends. */
+    private fun keepSession(text: String?) {
+        if (text == null) {
+            session.delete()
+            return
+        }
+        val fresh = File(noBackupFilesDir, "session.new")
+        fresh.writeText(text)
+        check(fresh.renameTo(session))
+    }
+
+    private var asking: MethodChannel.Result? = null
+
+    private fun askForNotices(result: MethodChannel.Result) {
+        val allowed = getSystemService(NotificationManager::class.java).areNotificationsEnabled()
+        if (allowed || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || asking != null) {
+            result.success(allowed)
+            return
+        }
+        asking = result
+        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), ASK_NOTICES)
+    }
+
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, answers: IntArray) {
+        super.onRequestPermissionsResult(code, permissions, answers)
+        if (code != ASK_NOTICES) return
+        asking?.success(answers.firstOrNull() == PackageManager.PERMISSION_GRANTED)
+        asking = null
+    }
+
+    override fun onStart() {
+        super.onStart()
+        Notices.appVisible = true
+    }
+
+    override fun onStop() {
+        Notices.appVisible = false
+        // Android may stop the app from hearing anything soon.
+        NewsJob.lookOften(this)
+        super.onStop()
     }
 
     /** The key of this phone, [new] when it has none. Android backs up nothing in this folder. */
@@ -150,6 +227,7 @@ class MainActivity : FlutterActivity() {
     }
 
     private companion object {
+        const val ASK_NOTICES = 4711
         const val INSTALL = "com.yakel.yakel.INSTALL"
     }
 }

@@ -24,6 +24,8 @@ class Settings extends ChangeNotifier {
       pureBlack = _prefs.getBool('pureBlack') ?? false,
       sounds = _prefs.getBool('sounds') ?? true,
       music = _prefs.getBool('music') ?? true,
+      notifications = _prefs.getBool('notifications') ?? true,
+      moveSecret = _prefs.getString('moveSecret'),
       name = _prefs.getString('name') ?? '',
       botLevels = _readLevels(_prefs.getStringList('botLevels')),
       lastCode = _prefs.getString('lastCode') ?? '',
@@ -72,6 +74,12 @@ class Settings extends ChangeNotifier {
 
   /// Whether the cards and signals of the game are heard, and its music.
   bool sounds, music;
+
+  /// Whether the phone tells about messages and invitations of friends.
+  bool notifications;
+
+  /// Brings the friends of this phone into the Google account.
+  String? moveSecret;
   String name;
 
   /// Of the three bots in the next game, in the order of play.
@@ -172,6 +180,21 @@ class Settings extends ChangeNotifier {
     music = value;
     _prefs.setBool('music', value);
     notifyListeners();
+  }
+
+  void setNotifications(bool value) {
+    notifications = value;
+    _prefs.setBool('notifications', value);
+    notifyListeners();
+  }
+
+  void setMoveSecret(String? value) {
+    moveSecret = value;
+    if (value == null) {
+      _prefs.remove('moveSecret');
+    } else {
+      _prefs.setString('moveSecret', value);
+    }
   }
 
   void setName(String value) {

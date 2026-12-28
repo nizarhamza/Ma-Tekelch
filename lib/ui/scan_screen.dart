@@ -6,9 +6,11 @@ import '../invite.dart';
 import 'strings.dart';
 import 'theme.dart';
 
-/// Reads the QR code on a friend's phone. Returns the room code.
+/// Reads the QR code on a friend's phone. Returns the code of the room, or of
+/// the [friend].
 class ScanScreen extends StatefulWidget {
-  const ScanScreen({super.key});
+  const ScanScreen({super.key, this.friend = false});
+  final bool friend;
 
   @override
   State<ScanScreen> createState() => _ScanScreenState();
@@ -27,11 +29,12 @@ class _ScanScreenState extends State<ScanScreen> {
   void _read(BarcodeCapture capture) {
     if (_done || !mounted) return;
     for (final code in capture.barcodes) {
-      final room = codeFromQr(code.rawValue ?? '');
-      if (room == null) continue;
+      final text = code.rawValue ?? '';
+      final found = widget.friend ? friendFromText(text) : codeFromQr(text);
+      if (found == null) continue;
       _done = true;
       HapticFeedback.mediumImpact();
-      Navigator.pop(context, room);
+      Navigator.pop(context, found);
       return;
     }
     if (!_other && capture.barcodes.isNotEmpty) setState(() => _other = true);
@@ -91,7 +94,9 @@ class _ScanScreenState extends State<ScanScreen> {
               child: Semantics(
                 liveRegion: true,
                 child: Text(
-                  _other ? s.scanOther : s.scanHint,
+                  _other
+                      ? (widget.friend ? s.scanFriend : s.scanOther)
+                      : s.scanHint,
                   textAlign: TextAlign.center,
                   style: context.text.bodyLarge!.copyWith(
                     color: _other

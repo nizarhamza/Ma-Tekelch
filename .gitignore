@@ -51,3 +51,7 @@ supabase.json
 *.apk
 *.aab
 /android/.kotlin/
+
+# Test of the database
+/supabase/test/node_modules/
+/supabase/test/package-lock.json

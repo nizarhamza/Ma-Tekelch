@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -55,6 +56,9 @@ class Account extends ChangeNotifier {
   int _settingsVersion = 0;
   AccountProblem? problem;
 
+  /// Runs before the player leaves for Google's page.
+  Future<void> Function()? beforeSignIn;
+
   CloudUser? get user => _cloud.user;
   bool get busy => _busy;
 
@@ -77,6 +81,7 @@ class Account extends ChangeNotifier {
     problem = null;
     notifyListeners();
     try {
+      await beforeSignIn?.call();
       if (!await _cloud.signIn()) problem = AccountProblem.notSetUp;
     } catch (_) {
       problem = AccountProblem.failed;
@@ -206,6 +211,17 @@ List<GameRecord> mergeGames(Iterable<GameRecord> all, int erasedAt) {
 /// Google sign-in and storage with Supabase, see supabase/setup.sql.
 class SupabaseCloud implements Cloud {
   SupabaseClient get _client => Supabase.instance.client;
+
+  /// Opens the session of this phone, once for everybody who needs it.
+  static final Future<void> ready = () async {
+    final storage = await PhoneStorage.open();
+    await Supabase.initialize(
+      url: OnlineConfig.url,
+      publishableKey: OnlineConfig.key,
+      authOptions: FlutterAuthClientOptions(localStorage: storage),
+    );
+  }();
+
   bool _started = false;
   final _changes = StreamController<void>.broadcast();
 
@@ -214,10 +230,7 @@ class SupabaseCloud implements Cloud {
 
   @override
   Future<void> start() async {
-    await Supabase.initialize(
-      url: OnlineConfig.url,
-      publishableKey: OnlineConfig.key,
-    );
+    await ready;
     _started = true;
     String? last = user?.id;
     _client.auth.onAuthStateChange.listen((_) {
@@ -230,7 +243,8 @@ class SupabaseCloud implements Cloud {
   @override
   CloudUser? get user {
     final u = _started ? _client.auth.currentUser : null;
-    if (u == null) return null;
+    // With friends but without Google, there is a user without an account.
+    if (u == null || u.isAnonymous) return null;
     final meta = u.userMetadata ?? const {};
     return CloudUser(
       u.id,
@@ -291,4 +305,37 @@ class SupabaseCloud implements Cloud {
         'updated_at': DateTime.now().toUtc().toIso8601String(),
       })
       .timeout(const Duration(seconds: 30));
+}
+
+/// Keeps the session where Android copies nothing from. Two phones with one
+/// session would throw each other out, and with it the friends of a player who
+/// has no account to sign in to again.
+class PhoneStorage extends LocalStorage {
+  const PhoneStorage._();
+  static const _channel = MethodChannel('matekelch/device');
+
+  /// Null where there is no such place, for the usual one.
+  static Future<LocalStorage?> open() async {
+    try {
+      await _channel.invokeMethod<String>('session');
+      return const PhoneStorage._();
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  @override
+  Future<void> initialize() async {}
+  @override
+  Future<String?> accessToken() => _channel.invokeMethod<String>('session');
+  @override
+  Future<bool> hasAccessToken() async => await accessToken() != null;
+  @override
+  Future<void> persistSession(String persistSessionString) =>
+      _channel.invokeMethod('setSession', persistSessionString);
+  @override
+  Future<void> removePersistedSession() =>
+      _channel.invokeMethod('setSession', null);
 }

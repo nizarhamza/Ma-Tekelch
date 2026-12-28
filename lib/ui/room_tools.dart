@@ -13,16 +13,21 @@ import 'panels.dart';
 import 'strings.dart';
 import 'theme.dart';
 
-/// The room code with every way to give it to a friend.
+/// A code with every way to give it to a friend: of a room, or of this player.
 class InvitePanel extends StatelessWidget {
-  const InvitePanel(this.code, {super.key});
+  const InvitePanel(this.code, {super.key, this.friend = false});
   final String code;
+
+  /// Whether the code makes friends instead of opening a room.
+  final bool friend;
 
   Future<void> _share(BuildContext context) async {
     final box = context.findRenderObject() as RenderBox?;
+    final s = Strings.of(context);
+    final link = inviteLink(code);
     await SharePlus.instance.share(
       ShareParams(
-        text: Strings.of(context).inviteText(code, inviteLink(code)),
+        text: friend ? s.friendText(code, link) : s.inviteText(code, link),
         sharePositionOrigin: box == null
             ? null
             : box.localToGlobal(Offset.zero) & box.size,
@@ -100,7 +105,7 @@ class InvitePanel extends StatelessWidget {
         ),
         const SizedBox(height: AppTokens.xs),
         Text(
-          s.qrHint,
+          friend ? s.myCodeHint : s.qrHint,
           textAlign: TextAlign.center,
           style: context.text.bodySmall!.copyWith(
             color: context.colors.onSurfaceVariant,

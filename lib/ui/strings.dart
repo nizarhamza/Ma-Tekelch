@@ -408,6 +408,233 @@ class Strings {
     'The sound does not get through between your networks. Try the same Wi-Fi.',
   );
 
+  String get friendsTab => _t('S7ab', 'Amis', 'Friends');
+  String get invitations => _t('Da3wet', 'Invitations', 'Invitations');
+  String newsAsks(String name) => _t(
+    '$name y7eb ywalli sa7bek',
+    '$name veut t\'ajouter en ami',
+    '$name wants to be your friend',
+  );
+  String newsAccepted(String name) => _t(
+    '$name wella sa7bek',
+    '$name a accepté ta demande',
+    '$name is now your friend',
+  );
+  String newsGame(String name) => _t(
+    '$name yesta3dik lel partie',
+    '$name t\'invite à une partie',
+    '$name invites you to a game',
+  );
+  String newsAdded(String name) => _t(
+    '$name zedek fel groupe',
+    '$name t\'a ajouté à un groupe',
+    '$name added you to a group',
+  );
+  String get friendsIntro =>
+      _t('El3ab m3a s7abek', 'Joue avec tes amis', 'Play with your friends');
+  String get friendsWelcome => _t(
+    'Zid s7abek, ekteblhom, a3mel groupe w ebda partie m3ahom.',
+    'Ajoute tes amis, écris-leur, crée un groupe et lance une partie '
+        'ensemble.',
+    'Add your friends, write to them, make a group and start a game '
+        'together.',
+  );
+  String get friendsPrivacy => _t(
+    'El messages yet7afdhou 3al serveur mta3 el lo3ba. Ma tekteb 7atta '
+        'serr.',
+    'Les messages sont gardés sur le serveur du jeu. N\'y écris rien de '
+        'secret.',
+    'Messages are kept on the server of the game. Write nothing secret.',
+  );
+  String get friendsStart => _t('Ebda', 'C\'est parti', 'Get started');
+  String get noFriendsYet => _t(
+    'Mazel ma 3andekch s7ab houni. Ab3ath el code mta3ek.',
+    'Pas encore d\'amis ici. Partage ton code pour commencer.',
+    'No friends here yet. Share your code to begin.',
+  );
+  String get addFriend => _t('Zid sa7eb', 'Ajouter un ami', 'Add a friend');
+  String get addFriendHint =>
+      _t('B code walla QR', 'Par code ou QR', 'By code or QR');
+  String get newGroup => _t('Groupe jdid', 'Nouveau groupe', 'New group');
+  String get newGroupHint =>
+      _t('7atta l 20', 'Jusqu\'à 20 personnes', 'Up to 20 people');
+  String get requests => _t('Talabet', 'Demandes', 'Requests');
+  String get accept => _t('E9bel', 'Accepter', 'Accept');
+  String get waitingAnswer => _t(
+    'Nestannew el jaweb',
+    'En attente de réponse',
+    'Waiting for an answer',
+  );
+  String get myCode => _t('El code mta3ek', 'Ton code ami', 'Your friend code');
+  String get myCodeHint => _t(
+    'Sa7bek yscannih walla yektbou',
+    'Ton ami le scanne ou l\'écrit',
+    'Your friend scans or types it',
+  );
+  String get friendCode =>
+      _t('Code sa7bek', 'Code de ton ami', 'Your friend\'s code');
+  String get askFriend =>
+      _t('Ab3ath talab', 'Envoyer la demande', 'Send request');
+  String friendText(String code, String link) => _t(
+    'Zidni fi Ma Tekelch! Code: $code\n$link',
+    'Ajoute-moi sur Ma Tekelch ! Code : $code\n$link',
+    'Add me on Ma Tekelch! Code: $code\n$link',
+  );
+  String asked(String result) => switch (result) {
+    'asked' => _t(
+      'Talab tba3ath. Mazel lezem yo9bel.',
+      'Demande envoyée. Ton ami doit encore accepter.',
+      'Request sent. Your friend still has to accept.',
+    ),
+    'friends' => _t('Wallitou s7ab!', 'Vous êtes amis !', 'You are friends!'),
+    'self' => _t(
+      'Hedha el code mta3ek enti.',
+      'C\'est ton propre code.',
+      'This is your own code.',
+    ),
+    'full' => _t(
+      'Famma barcha s7ab.',
+      'La liste d\'amis est pleine.',
+      'The friend list is full.',
+    ),
+    _ => _t(
+      'Ma l9inech 7ad b hal code.',
+      'Personne n\'a ce code.',
+      'Nobody has this code.',
+    ),
+  };
+  String get newCode => _t('Baddel el code', 'Changer de code', 'Change code');
+  String get newCodeBody => _t(
+    'El code el 9dim ma 3adech yekhdem. S7abek yab9aw.',
+    'L\'ancien code ne marchera plus. Tes amis restent.',
+    'The old code stops working. Your friends stay.',
+  );
+  String get scanFriend => _t(
+    'El QR code hedha mouch mta3 sa7eb.',
+    'Ce QR code n\'est pas celui d\'un ami.',
+    'This QR code is not from a friend.',
+  );
+  String get groupName => _t('Esm el groupe', 'Nom du groupe', 'Group name');
+  String get chooseMembers => _t('Chkoun?', 'Avec qui ?', 'Who is in it?');
+  String get create => _t('A3mel', 'Créer', 'Create');
+  String get rename => _t('Baddel el esm', 'Renommer', 'Rename');
+  String get members => _t('El a3dha2', 'Membres', 'Members');
+  String memberCount(int n) =>
+      _t('$n mel nes', '$n membres', n == 1 ? '1 member' : '$n members');
+  String get addMembers => _t('Zid nes', 'Ajouter des membres', 'Add members');
+  String get everyoneIn => _t(
+    'S7abek el kol fel groupe.',
+    'Tous tes amis sont déjà dans le groupe.',
+    'All your friends are in the group already.',
+  );
+  String get leaveGroup =>
+      _t('Okhrej mel groupe', 'Quitter le groupe', 'Leave the group');
+  String get leaveGroupBody => _t(
+    'Ma 3adech tchouf el messages mta3ou.',
+    'Tu ne verras plus ses messages.',
+    'You will no longer see its messages.',
+  );
+  String get removeFriendBody => _t(
+    'El messages mta3kom yetfaskhou 3andkom ezzouz.',
+    'Vos messages seront effacés pour vous deux.',
+    'Your messages will be erased for both of you.',
+  );
+  String get noMessages => _t('9oul 3aslema!', 'Dis bonjour !', 'Say hello!');
+  String get older => _t('El 9dom', 'Plus anciens', 'Older messages');
+  String get startGame =>
+      _t('Ebda partie', 'Lancer une partie', 'Start a game');
+  String get startGameHint => _t(
+    'Ekhtar 7atta 3. El bots yakhdhou el blayes el fergha.',
+    'Choisis jusqu\'à 3 joueurs. Des bots prennent les places libres.',
+    'Choose up to 3 players. Bots take the open seats.',
+  );
+  String get inviteAndOpen => _t(
+    'Esta3dihom w 7ell el room',
+    'Inviter et ouvrir la table',
+    'Invite and open the room',
+  );
+  String invited(String who, String names) => _t(
+    '$who esta3da $names lel partie',
+    '$who invite $names à une partie',
+    '$who invited $names to a game',
+  );
+  String youInvited(String names) => _t(
+    'Esta3dit $names lel partie',
+    'Tu as invité $names à une partie',
+    'You invited $names to a game',
+  );
+  String get invitationOver =>
+      _t('El partie wfet', 'Invitation expirée', 'This invitation is over');
+  String added(String who, String names) =>
+      _t('$who zed $names', '$who a ajouté $names', '$who added $names');
+  String youAdded(String names) =>
+      _t('Zedt $names', 'Tu as ajouté $names', 'You added $names');
+
+  /// These names and this player, within a sentence.
+  String andYou(String names) =>
+      _t('$names w enti', '$names et toi', '$names and you');
+  String get open => _t('7ell', 'Ouvrir', 'Open');
+  String get notifications =>
+      _t('Notifications', 'Notifications', 'Notifications');
+  String get notificationsHint => _t(
+    'Messages, talabet w da3wet mta3 s7abek',
+    'Messages, demandes et invitations de tes amis',
+    'Messages, requests and invitations from friends',
+  );
+  String get notificationsRefused => _t(
+    'El notifications msakrin fi réglages mta3 el telifoun.',
+    'Les notifications sont bloquées dans les réglages du téléphone.',
+    'Notifications are blocked in the phone\'s settings.',
+  );
+  String get keepFriends => _t(
+    'Odkhel b Google bech ma tkhasserch s7abek ki tbaddel telifoun.',
+    'Connecte-toi avec Google pour garder tes amis si tu changes de '
+        'téléphone.',
+    'Sign in with Google to keep your friends when you change phones.',
+  );
+  String get quitFriends => _t(
+    'Fassakh el profil mta3 s7abi',
+    'Supprimer mon profil d\'ami',
+    'Delete my friend profile',
+  );
+  String get quitFriendsBody => _t(
+    'S7abek w el messages mta3ek yetfaskhou mel serveur. Ma tnajemch '
+        'traja3hom.',
+    'Tes amis et tes messages seront effacés du serveur. C\'est définitif.',
+    'Your friends and messages will be erased from the server. This cannot be '
+        'undone.',
+  );
+  String get delete => _t('Fassakh', 'Supprimer', 'Delete');
+  String get friendsNotSetUp => _t(
+    'S7ab mazelou ma t7adhrouch 3al serveur. Chouf README.',
+    'Les amis ne sont pas encore configurés sur le serveur. Voir le README.',
+    'Friends are not set up on the server yet. See the README.',
+  );
+  String get chatGone => _t(
+    'Ma 3adech mawjoud.',
+    'Cette conversation n\'existe plus.',
+    'This chat is not there any more.',
+  );
+  String get tooFast => _t(
+    'B chwaya! Estanna chwaya.',
+    'Doucement ! Attends un peu.',
+    'Slow down! Wait a moment.',
+  );
+  String get groupFull =>
+      _t('El groupe m3abi.', 'C\'est complet.', 'There is no more room.');
+  String get notFriends => _t(
+    'Lezem tkounou s7ab.',
+    'Tu dois être ami avec cette personne.',
+    'You must be friends with this person.',
+  );
+  String timeOf(DateTime d, DateTime now) {
+    String two(int n) => '$n'.padLeft(2, '0');
+    final time = '${two(d.hour)}:${two(d.minute)}';
+    final today =
+        d.year == now.year && d.month == now.month && d.day == now.day;
+    return today ? time : '${date(d)} $time';
+  }
+
   String get account => _t('Compte', 'Compte', 'Account');
   String get accountHint => _t(
     'Odkhel b compte Google bech esmek w stats mta3ek yab9aw ken tbaddel '
@@ -423,11 +650,11 @@ class Strings {
   String get signOutTitle =>
       _t('Tokhrej mel compte?', 'Se déconnecter ?', 'Sign out?');
   String get signOutBody => _t(
-    'Stats mta3ek yab9aw fel compte, w yarj3ou ki todkhel marra okhra.',
-    'Tes statistiques restent dans ton compte et reviennent à la prochaine '
-        'connexion.',
-    'Your statistics stay in your account and come back when you sign in '
-        'again.',
+    'Stats w s7abek yab9aw fel compte, w yarj3ou ki todkhel marra okhra.',
+    'Tes statistiques et tes amis restent dans ton compte et reviennent à la '
+        'prochaine connexion.',
+    'Your statistics and friends stay in your account and come back when you '
+        'sign in again.',
   );
   String get saved =>
       _t('Kol chay met7afedh', 'Tout est enregistré', 'Everything is saved');

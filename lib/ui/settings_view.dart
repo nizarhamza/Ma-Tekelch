@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../account.dart';
 import '../settings.dart';
+import '../social.dart';
 import '../sound.dart';
 import '../updater.dart';
 import 'account_view.dart';
@@ -11,9 +12,16 @@ import 'strings.dart';
 import 'theme.dart';
 
 class SettingsView extends StatefulWidget {
-  const SettingsView(this.settings, {super.key, this.account, this.updater});
+  const SettingsView(
+    this.settings, {
+    super.key,
+    this.account,
+    this.social,
+    this.updater,
+  });
   final Settings settings;
   final Account? account;
+  final Social? social;
   final Updater? updater;
 
   @override
@@ -150,6 +158,27 @@ class _SettingsViewState extends State<SettingsView> {
             value: value,
             onChanged: change,
           ),
+        if (widget.social case final social?) ...[
+          SectionLabel(s.notifications),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(s.friendsTab),
+            subtitle: Text(
+              s.notificationsHint,
+              style: context.text.bodyMedium!.copyWith(
+                color: context.colors.onSurfaceVariant,
+              ),
+            ),
+            value: settings.notifications,
+            onChanged: (on) async {
+              settings.setNotifications(on);
+              if (!on || await social.mayNotify() || !context.mounted) return;
+              ScaffoldMessenger.of(
+                context,
+              ).showSnackBar(SnackBar(content: Text(s.notificationsRefused)));
+            },
+          ),
+        ],
         if (widget.updater case final updater? when updater.supported) ...[
           SectionLabel(s.appTitle),
           VersionSection(updater),

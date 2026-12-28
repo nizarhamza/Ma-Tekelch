@@ -335,6 +335,7 @@ ThemeData buildTheme([
     snackBarTheme: SnackBarThemeData(
       backgroundColor: scheme.surfaceContainerHigh,
       contentTextStyle: t.bodyLarge!.copyWith(color: scheme.onSurface),
+      actionTextColor: scheme.primary,
       behavior: SnackBarBehavior.floating,
       shape: shape,
     ),

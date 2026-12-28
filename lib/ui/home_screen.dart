@@ -9,17 +9,21 @@ import '../account.dart';
 import '../game/cards.dart';
 import '../game/engine.dart';
 import '../invite.dart';
+import '../notices.dart';
 import '../session/secure.dart';
 import '../session/session.dart';
 import '../session/transport.dart';
 import '../session/voice.dart';
 import '../session/voice_webrtc.dart';
 import '../settings.dart';
+import '../social.dart';
 import '../stats.dart';
 import '../updater.dart';
 import 'account_view.dart';
 import 'bot_levels.dart';
 import 'card_widgets.dart';
+import 'friend_chat.dart';
+import 'friends_view.dart';
 import 'game_screen.dart';
 import 'hero_art.dart';
 import 'mode_icon.dart';
@@ -37,11 +41,13 @@ class HomeScreen extends StatefulWidget {
     this.settings, {
     super.key,
     this.account,
+    this.social,
     this.updater,
     this.links,
   });
   final Settings settings;
   final Account? account;
+  final Social? social;
   final Updater? updater;
   final Stream<Uri>? links;
 
@@ -54,12 +60,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   int _tab = 0;
   GameSession? _playing;
   StreamSubscription<Uri>? _links;
+  StreamSubscription<News>? _news;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _links = widget.links?.listen(_openLink, onError: (_) {});
+    _news = widget.social?.news.listen(_tell);
     widget.updater?.check();
   }
 
@@ -67,6 +75,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _links?.cancel();
+    _news?.cancel();
+    widget.social?.removeListener(_friendsReady);
     super.dispose();
   }
 
@@ -77,8 +87,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   void _openLink(Uri link) {
+    if (!mounted) return;
+    if (widget.social case final social?) {
+      final chat = chatFromLink(link), friend = friendFromLink(link);
+      if (chat != null || friend != null) {
+        unawaited(_openFriends(social, chat: chat, friend: friend));
+        return;
+      }
+    }
     final code = codeFromLink(link);
-    if (code == null || !OnlineConfig.isReady || !mounted) return;
+    if (code == null || !OnlineConfig.isReady) return;
     final playing = _playing;
     if (playing == null) {
       // Close a dialog that may be open.
@@ -91,7 +109,117 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  static const _settingsTab = 3;
+  /// The friends tab, with a chat or the code of a new friend. Not over a
+  /// game, where the badge has to do.
+  Future<void> _openFriends(
+    Social social, {
+    String? chat,
+    String? friend,
+  }) async {
+    if (_playing != null || (chat != null && social.isOpen(chat))) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    setState(() => _tab = _friendsTab);
+    if (chat == '') return;
+    if (social.state != SocialState.on) {
+      // Goes on once the friends are here, or this player has a name.
+      _wanted = (chat, friend);
+      social
+        ..removeListener(_friendsReady)
+        ..addListener(_friendsReady);
+      return;
+    }
+    if (chat != null && social.chat(chat) == null) await social.sync();
+    if (!mounted || _playing != null) return;
+    if (friend != null) {
+      await _addFriend(social, friend);
+    } else if (social.chat(chat!) != null) {
+      await openChat(context, social, chat, _playWith);
+    }
+  }
+
+  (String?, String?)? _wanted;
+
+  void _friendsReady() {
+    final social = widget.social!;
+    if (social.state != SocialState.on) return;
+    social.removeListener(_friendsReady);
+    if (_wanted case (final chat, final friend) when mounted) {
+      _wanted = null;
+      unawaited(_openFriends(social, chat: chat, friend: friend));
+    }
+  }
+
+  Future<void> _addFriend(Social social, String code) =>
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => AddFriendScreen(social, initial: code),
+        ),
+      );
+
+  /// Shows what a friend did, unless a game is open or it is on the screen.
+  void _tell(News news) {
+    final social = widget.social!;
+    if (!mounted || _playing != null || social.isOpen(news.chat)) return;
+    // The list of friends shows a request or an answer by itself.
+    if (news.chat.isEmpty &&
+        _tab == _friendsTab &&
+        (ModalRoute.of(context)?.isCurrent ?? true)) {
+      return;
+    }
+    final s = Strings(settings.language);
+    HapticFeedback.lightImpact();
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: Duration(seconds: news.kind == NewsKind.game ? 12 : 5),
+          persist: false,
+          content: Text(
+            switch (news.kind) {
+              NewsKind.text => [
+                news.name,
+                if (news.group.isNotEmpty) ' (${news.group})',
+                ': ${news.body}',
+              ].join(),
+              NewsKind.game => s.newsGame(news.name),
+              NewsKind.added => s.newsAdded(news.name),
+              NewsKind.asks => s.newsAsks(news.name),
+              NewsKind.accepted => s.newsAccepted(news.name),
+            },
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          action: news.kind == NewsKind.game
+              ? SnackBarAction(
+                  label: s.join,
+                  onPressed: () => _playWith(code: news.body),
+                )
+              : SnackBarAction(
+                  label: s.open,
+                  onPressed: () => _openFriends(social, chat: news.chat),
+                ),
+        ),
+      );
+  }
+
+  /// Starts a game from a chat, or joins the one of a friend.
+  Future<void> _playWith({
+    String? code,
+    String? chat,
+    List<String> guests = const [],
+  }) async {
+    if (code != null) return _join(code);
+    await _createRoom(
+      Strings(settings.language),
+      // The friends can only come if they hear of it.
+      before: (code) => tryWithFriends(
+        context,
+        () => widget.social!.invite(chat!, code, guests),
+      ),
+    );
+  }
+
+  static const _friendsTab = 1, _settingsTab = 4;
 
   String _playerName(Strings s, {bool online = false}) {
     final typed = settings.name.trim();
@@ -122,12 +250,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         ? null
         : VoiceRoom(session, WebRtcEngine());
     _playing = session;
+    widget.social?.cover(covered: true);
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => GameScreen(session, voice: voice),
       ),
     );
     _playing = null;
+    widget.social?.cover(covered: false);
     voice?.dispose();
     session.dispose();
     if (!mounted) return;
@@ -204,9 +334,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     });
   }
 
-  Future<void> _createRoom(Strings s) async {
+  /// [before] can still stop it, once the code is known.
+  Future<void> _createRoom(
+    Strings s, {
+    Future<bool> Function(String code)? before,
+  }) async {
+    if (_playing != null || _entering) return;
     if (!await _mayReplaceSaved(s)) return;
     final code = randomCode();
+    if (before != null && (!mounted || !await before(code))) return;
     await _enter(code, (transport, id) {
       final session = HostSession.online(
         name: _playerName(s, online: true),
@@ -275,23 +411,34 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     onProfile: () => setState(() => _tab = _settingsTab),
                   ),
                 ),
+                FriendsView(
+                  settings,
+                  social: widget.social,
+                  onPlay: _playWith,
+                  onAccount: () => setState(() => _tab = _settingsTab),
+                ),
                 StatsView(settings),
                 const RulesView(),
                 SettingsView(
                   settings,
                   account: widget.account,
+                  social: widget.social,
                   updater: widget.updater,
                 ),
               ],
             ),
           ),
         ),
-        bottomNavigationBar: _BottomBar(
-          selected: _tab,
-          onSelect: (tab) {
-            FocusScope.of(context).unfocus();
-            setState(() => _tab = tab);
-          },
+        bottomNavigationBar: ListenableBuilder(
+          listenable: widget.social ?? const AlwaysStoppedAnimation(0),
+          builder: (context, _) => _BottomBar(
+            selected: _tab,
+            waiting: widget.social?.waiting ?? 0,
+            onSelect: (tab) {
+              FocusScope.of(context).unfocus();
+              setState(() => _tab = tab);
+            },
+          ),
         ),
       ),
     );
@@ -391,7 +538,7 @@ class _HomeTab extends StatelessWidget {
   }
 }
 
-/// Name of the game, headline, the king of hearts and the way to play.
+/// Name of the game, headline, the cards of the modes and the way to play.
 class _Hero extends StatelessWidget {
   const _Hero(
     this.settings, {
@@ -813,10 +960,17 @@ class _ModeCarouselState extends State<_ModeCarousel> {
   }
 }
 
-/// The floating bar with the four parts of the app.
+/// The floating bar with the five parts of the app.
 class _BottomBar extends StatelessWidget {
-  const _BottomBar({required this.selected, required this.onSelect});
+  const _BottomBar({
+    required this.selected,
+    required this.waiting,
+    required this.onSelect,
+  });
   final int selected;
+
+  /// Unread messages and requests of friends.
+  final int waiting;
   final ValueChanged<int> onSelect;
 
   @override
@@ -825,6 +979,7 @@ class _BottomBar extends StatelessWidget {
     final colors = context.colors;
     final items = [
       (Icons.home_outlined, s.home),
+      (Icons.people_outline_rounded, s.friendsTab),
       (Icons.bar_chart_rounded, s.stats),
       (Icons.auto_stories_outlined, s.rulesTab),
       (Icons.tune_rounded, s.settings),
@@ -860,12 +1015,21 @@ class _BottomBar extends StatelessWidget {
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(
-                              icon,
-                              size: 24,
-                              color: i == selected
-                                  ? colors.primary
-                                  : colors.onSurfaceVariant,
+                            Badge(
+                              isLabelVisible:
+                                  i == _HomeScreenState._friendsTab &&
+                                  waiting > 0,
+                              label: Text(
+                                waiting > 99 ? '99+' : '$waiting',
+                                textScaler: TextScaler.noScaling,
+                              ),
+                              child: Icon(
+                                icon,
+                                size: 24,
+                                color: i == selected
+                                    ? colors.primary
+                                    : colors.onSurfaceVariant,
+                              ),
                             ),
                             const SizedBox(height: 2),
                             FittedBox(

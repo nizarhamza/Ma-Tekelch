@@ -7,12 +7,26 @@ import 'card_widgets.dart';
 import 'strings.dart';
 import 'theme.dart';
 
-/// The king of hearts above his plinth, in a ring of gold. He floats and turns
-/// for as long as he is on screen. Everything is drawn, so it stays sharp on
-/// any screen and adds nothing to the download.
+/// A card above its plinth, in a ring of gold. It floats and turns for as long
+/// as it is on screen, and spins into the card of the next mode every [each].
+/// The king of hearts comes first. Everything is drawn, so it stays sharp on any
+/// screen and adds nothing to the download.
 class HeroArt extends StatefulWidget {
   const HeroArt({super.key, required this.width});
   final double width;
+
+  static const each = Duration(seconds: 30);
+
+  /// The last part of [each], in which the card spins.
+  static const spin = Duration(milliseconds: 1500);
+
+  static const modes = [
+    GameMode.king,
+    GameMode.dames,
+    GameMode.dineri,
+    GameMode.last,
+    GameMode.generale,
+  ];
 
   /// Height for a given [width].
   static const ratio = 1.36;
@@ -33,6 +47,20 @@ class _HeroArtState extends State<HeroArt> with TickerProviderStateMixin {
     duration: const Duration(seconds: 6),
   );
 
+  /// Once through all the modes.
+  late final _round = AnimationController(
+    vsync: this,
+    duration: HeroArt.each * HeroArt.modes.length,
+  );
+
+  /// The mode on the card, and how far it has spun into the next one.
+  (int, double) get _shown {
+    final at = _round.value * HeroArt.modes.length;
+    final mode = at.floor() % HeroArt.modes.length;
+    final share = HeroArt.spin.inMilliseconds / HeroArt.each.inMilliseconds;
+    return (mode, ((at - at.floor() - 1 + share) / share).clamp(0, 1));
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -41,16 +69,21 @@ class _HeroArtState extends State<HeroArt> with TickerProviderStateMixin {
       _sway
         ..stop()
         ..value = 0;
+      _round
+        ..stop()
+        ..value = 0;
       return;
     }
     if (_arrival.value == 0) _arrival.forward();
     if (!_sway.isAnimating) _sway.repeat();
+    if (!_round.isAnimating) _round.repeat();
   }
 
   @override
   void dispose() {
     _arrival.dispose();
     _sway.dispose();
+    _round.dispose();
     super.dispose();
   }
 
@@ -96,6 +129,7 @@ class _HeroArtState extends State<HeroArt> with TickerProviderStateMixin {
                 child: CustomPaint(
                   painter: _SparkPainter(
                     _sway,
+                    burst: () => _shown.$2,
                     center: center,
                     radius: radius,
                     color: tokens.dust,
@@ -108,29 +142,42 @@ class _HeroArtState extends State<HeroArt> with TickerProviderStateMixin {
               top: ground - cardWidth * cardRatio + width * 0.015,
               child: RepaintBoundary(
                 child: AnimatedBuilder(
-                  animation: Listenable.merge([_arrival, _sway]),
-                  child: KingCard(width: cardWidth),
-                  builder: (context, child) {
+                  animation: Listenable.merge([_arrival, _sway, _round]),
+                  builder: (context, _) {
+                    final (mode, part) = _shown;
+                    final spin = Curves.easeInOutCubic.transform(part);
                     final rise = Curves.easeOutCubic.transform(
                       ((_arrival.value - 0.15) / 0.6).clamp(0, 1),
                     );
                     final turn = _sway.value * 2 * pi;
                     // Twice up and down for each turn from side to side.
                     final float = (1 - cos(turn * 2)) / 2;
+                    final yaw =
+                        2 * pi * spin - 0.32 * cos(turn) - 0.2 * sin(turn);
+                    // Once around: this mode, the back, then the next mode.
+                    final face = cos(yaw) < 0
+                        ? CardBack(width: cardWidth)
+                        : LeafCard(
+                            HeroArt.modes[(mode + spin.round()) %
+                                HeroArt.modes.length],
+                            width: cardWidth,
+                          );
                     return Opacity(
                       opacity: rise,
                       child: Transform.translate(
                         offset: Offset(
                           0,
-                          (1 - rise) * width * 0.08 - float * width * 0.045,
+                          (1 - rise) * width * 0.08 -
+                              float * width * 0.045 -
+                              sin(part * pi) * width * 0.06,
                         ),
                         child: Transform(
                           alignment: Alignment.bottomCenter,
                           transform: Matrix4.identity()
                             ..setEntry(3, 2, 0.0016)
-                            ..rotateY(-0.32 * cos(turn) - 0.2 * sin(turn))
+                            ..rotateY(yaw)
                             ..rotateZ(0.03 * sin(turn)),
-                          child: child,
+                          child: face,
                         ),
                       ),
                     );
@@ -145,15 +192,19 @@ class _HeroArtState extends State<HeroArt> with TickerProviderStateMixin {
   }
 }
 
-/// Sparks that run around the ring.
+/// Sparks that run around the ring, and fly off it while the card spins.
 class _SparkPainter extends CustomPainter {
   _SparkPainter(
     this.time, {
+    required this.burst,
     required this.center,
     required this.radius,
     required this.color,
   }) : super(repaint: time);
   final Animation<double> time;
+
+  /// How far the spin is, from 0 to 1.
+  final double Function() burst;
   final Offset center;
   final double radius;
   final Color color;
@@ -169,6 +220,21 @@ class _SparkPainter extends CustomPainter {
           Paint()..color = color.withValues(alpha: 0.9 * (1 - tail / 14)),
         );
       }
+    }
+    final out = burst();
+    if (out <= 0 || out >= 1) return;
+    final random = Random(3);
+    for (var i = 0; i < 36; i++) {
+      final angle = (i + random.nextDouble()) / 36 * 2 * pi + out * 0.5;
+      final far =
+          0.72 +
+          Curves.easeOutCubic.transform(out) *
+              (0.3 + random.nextDouble() * 0.4);
+      canvas.drawCircle(
+        center + Offset(cos(angle), sin(angle)) * radius * far,
+        radius * (0.008 + random.nextDouble() * 0.014),
+        Paint()..color = color.withValues(alpha: sin(out * pi)),
+      );
     }
   }
 
@@ -400,32 +466,51 @@ class _ScenePainter extends CustomPainter {
       old.tokens != tokens;
 }
 
-/// The king of hearts in gold leaf. When he is small, only what can still be
+/// The card of a mode in gold leaf. When it is small, only what can still be
 /// read is drawn, and larger.
-class KingCard extends StatelessWidget {
-  const KingCard({super.key, required this.width});
+class LeafCard extends StatelessWidget {
+  const LeafCard(this.mode, {super.key, required this.width});
+  final GameMode mode;
   final double width;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
+    final s = Strings.of(context);
     // Black at night, white by day, where the gold must be deeper to show.
     final light = context.colors.brightness == Brightness.light;
     final gold = context.colors.primary;
     final small = width < 40;
+    final letter = switch (mode) {
+      GameMode.king => s.rank(Rank.king),
+      GameMode.dames => s.rank(Rank.queen),
+      GameMode.dineri => 'X',
+      GameMode.last || GameMode.generale => null,
+    };
+    final suit = width * (small ? 0.2 : 0.11);
     final corner = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          Strings.of(context).rank(Rank.king),
-          textScaler: TextScaler.noScaling,
-          style: context.text.titleLarge!.copyWith(
-            color: gold,
-            fontSize: width * (small ? 0.4 : 0.2),
-            height: 1,
+        if (letter != null)
+          Text(
+            letter,
+            textScaler: TextScaler.noScaling,
+            style: context.text.titleLarge!.copyWith(
+              color: gold,
+              fontSize: width * (small ? 0.4 : 0.2),
+              height: 1,
+            ),
           ),
-        ),
-        SuitIcon(Suit.hearts, size: width * (small ? 0.2 : 0.11), color: gold),
+        switch (mode) {
+          GameMode.king => SuitIcon(Suit.hearts, size: suit, color: gold),
+          GameMode.dineri => SuitIcon(Suit.diamonds, size: suit, color: gold),
+          GameMode.dames => CrownIcon(size: suit * 1.2, color: gold),
+          GameMode.generale => CrownIcon(size: width * 0.18, color: gold),
+          GameMode.last => CustomPaint(
+            size: Size.square(width * 0.17),
+            painter: _CornerFlagPainter(gold),
+          ),
+        },
       ],
     );
     return Container(
@@ -471,6 +556,7 @@ class KingCard extends StatelessWidget {
             Positioned.fill(
               child: CustomPaint(
                 painter: _EmblemPainter(
+                  mode,
                   light: light ? tokens.leaf : tokens.goldLight,
                   gold: light ? tokens.dust : gold,
                   deep: light ? gold : tokens.goldDeep,
@@ -493,18 +579,67 @@ class KingCard extends StatelessWidget {
   }
 }
 
-/// A crowned heart in a double ring.
+/// The flag at the end of a race in a square of 100: its cloth, and the dark
+/// squares on it.
+(Path, Path) _flag() {
+  const left = 16.0, top = 10.0, width = 78.0, height = 56.0;
+  Offset point(double x, double y) =>
+      Offset(left + x * width, top + y * height + 7 * sin(x * 2 * pi));
+  Path piece(double l, double t, double r, double b) => Path()
+    ..addPolygon([
+      for (var i = 0; i <= 8; i++) point(l + (r - l) * i / 8, t),
+      for (var i = 8; i >= 0; i--) point(l + (r - l) * i / 8, b),
+    ], true);
+  final dark = Path();
+  for (var row = 0; row < 3; row++) {
+    for (var column = 0; column < 4; column++) {
+      if ((row + column).isOdd) continue;
+      dark.addPath(
+        piece(column / 4, row / 3, (column + 1) / 4, (row + 1) / 3),
+        Offset.zero,
+      );
+    }
+  }
+  final cloth = Path();
+  for (var column = 0; column < 4; column++) {
+    cloth.addPath(piece(column / 4, 0, (column + 1) / 4, 1), Offset.zero);
+  }
+  return (cloth, dark);
+}
+
+const _pole = Rect.fromLTRB(9, 4, 15, 98);
+
+class _CornerFlagPainter extends CustomPainter {
+  const _CornerFlagPainter(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = color;
+    canvas
+      ..scale(size.width / 100)
+      ..drawPath(_flag().$2, paint)
+      ..drawRect(_pole, paint);
+  }
+
+  @override
+  bool shouldRepaint(_CornerFlagPainter old) => old.color != color;
+}
+
+/// What the mode is about, in a double ring.
 class _EmblemPainter extends CustomPainter {
-  const _EmblemPainter({
+  const _EmblemPainter(
+    this.mode, {
     required this.light,
     required this.gold,
     required this.deep,
     required this.ground,
     required this.small,
   });
+  final GameMode mode;
   final Color light, gold, deep, ground;
 
-  /// Leaves out the ring and the rays, and makes the heart larger.
+  /// Leaves out the ring and the rays, and makes the emblem larger.
   final bool small;
 
   @override
@@ -526,7 +661,7 @@ class _EmblemPainter extends CustomPainter {
         line..color = gold.withValues(alpha: alpha),
       );
     }
-    // Rays between the ring and the heart.
+    // Rays between the ring and the emblem.
     for (var i = 0; i < 48 && !small; i++) {
       final a = i * pi / 24;
       final way = Offset(cos(a), sin(a));
@@ -555,34 +690,84 @@ class _EmblemPainter extends CustomPainter {
         .transform(Matrix4.diagonal3Values(scale, scale, 1).storage)
         .shift(at);
 
-    final heart = w * 0.0031;
-    leaf(
-      placed(
-        suitPath(Suit.hearts),
-        middle + Offset(-50 * heart, -34 * heart),
-        heart,
-      ),
+    /// A drawing in a square of 100, [share] of the card wide, with its middle
+    /// at [dx], [dy].
+    Path centred(Path path, double dx, double dy, double share) => placed(
+      path,
+      middle + Offset(dx - share / 2, dy - share / 2) * w,
+      w * share / 100,
     );
-    final inner = w * 0.0021;
-    canvas.drawPath(
-      placed(
-        suitPath(Suit.hearts),
-        middle + Offset(-50 * inner, -28 * inner),
-        inner,
-      ),
-      line..color = ground.withValues(alpha: 0.55),
-    );
-    final crown = w * 0.0026;
-    leaf(
-      placed(
-        crownPath(),
-        middle + Offset(-50 * crown, -36 * heart - 62 * crown),
-        crown,
-      ),
-    );
+
+    /// A thin line inside, as if engraved.
+    void engrave(Path path) =>
+        canvas.drawPath(path, line..color = ground.withValues(alpha: 0.55));
+
+    /// The crown is 70 high in its square.
+    Path crown(double dy, double share) =>
+        centred(crownPath(), 0, dy + share * 0.15, share);
+
+    switch (mode) {
+      case GameMode.king:
+        final heart = w * 0.0031;
+        leaf(
+          placed(
+            suitPath(Suit.hearts),
+            middle + Offset(-50 * heart, -34 * heart),
+            heart,
+          ),
+        );
+        final inner = w * 0.0021;
+        engrave(
+          placed(
+            suitPath(Suit.hearts),
+            middle + Offset(-50 * inner, -28 * inner),
+            inner,
+          ),
+        );
+        final top = w * 0.0026;
+        leaf(
+          placed(
+            crownPath(),
+            middle + Offset(-50 * top, -36 * heart - 62 * top),
+            top,
+          ),
+        );
+      case GameMode.dineri:
+        leaf(centred(suitPath(Suit.diamonds), 0, 0, 0.42));
+        engrave(centred(suitPath(Suit.diamonds), 0, 0, 0.29));
+        for (final (dx, dy) in const [
+          (-0.2, -0.2),
+          (0.2, -0.2),
+          (-0.2, 0.2),
+          (0.2, 0.2),
+        ]) {
+          leaf(centred(suitPath(Suit.diamonds), dx, dy, 0.11));
+        }
+      case GameMode.dames:
+        leaf(crown(0, 0.26));
+        for (final (suit, dx, dy) in const [
+          (Suit.spades, 0.0, -0.2),
+          (Suit.hearts, 0.225, 0.0),
+          (Suit.clubs, 0.0, 0.2),
+          (Suit.diamonds, -0.225, 0.0),
+        ]) {
+          leaf(centred(suitPath(suit), dx, dy, 0.15));
+        }
+      case GameMode.last:
+        final (cloth, dark) = _flag();
+        // On its own ground, so that the rays do not shine through.
+        canvas.drawPath(centred(cloth, 0.01, 0, 0.5), Paint()..color = ground);
+        leaf(centred(dark, 0.01, 0, 0.5));
+        leaf(centred(Path()..addRect(_pole), 0.01, 0, 0.5));
+      case GameMode.generale:
+        leaf(crown(-0.07, 0.42));
+        for (final (i, suit) in Suit.values.indexed) {
+          leaf(centred(suitPath(suit), (i - 1.5) * 0.115, 0.15, 0.095));
+        }
+    }
   }
 
   @override
   bool shouldRepaint(_EmblemPainter old) =>
-      old.gold != gold || old.small != small;
+      old.mode != mode || old.gold != gold || old.small != small;
 }

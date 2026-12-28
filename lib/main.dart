@@ -8,8 +8,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'account.dart';
 import 'device_key.dart';
+import 'notices.dart';
 import 'session/transport.dart';
 import 'settings.dart';
+import 'social.dart';
+import 'social_supabase.dart';
 import 'sound.dart';
 import 'ui/home_screen.dart';
 import 'ui/strings.dart';
@@ -31,16 +34,22 @@ Future<void> main() async {
   final account = OnlineConfig.isReady
       ? Account(settings, SupabaseCloud())
       : null;
+  final social = OnlineConfig.isReady
+      ? Social(settings, SupabaseSocial(), PhoneNotices())
+      : null;
+  account?.beforeSignIn = social?.prepareMove;
   runApp(
     YakelApp(
       settings,
       account: account,
+      social: social,
       updater: Updater(),
       sounds: Sounds(settings, DeviceSpeaker()),
       links: kIsWeb ? null : AppLinks().uriLinkStream,
     ),
   );
   unawaited(account?.start());
+  unawaited(social?.start());
 }
 
 class YakelApp extends StatelessWidget {
@@ -48,12 +57,14 @@ class YakelApp extends StatelessWidget {
     this.settings, {
     super.key,
     this.account,
+    this.social,
     this.updater,
     this.sounds,
     this.links,
   });
   final Settings settings;
   final Account? account;
+  final Social? social;
   final Updater? updater;
   final Sounds? sounds;
 
@@ -90,6 +101,7 @@ class YakelApp extends StatelessWidget {
           home: HomeScreen(
             settings,
             account: account,
+            social: social,
             updater: updater,
             links: links,
           ),
