@@ -35,13 +35,13 @@ class Strings {
 
   String get tagline => _t(
     'Elli yakel a9al, yerba7',
-    'Celui qui mange le moins gagne',
-    'Eat the least to win',
+    'Celui qui ramasse le moins gagne',
+    'Pick up the least to win',
   );
 
   /// The tagline as a headline. The second part is in gold.
   (String, String) get headline => (
-    _t('Elli yakel\na9al,', 'Mange\nle moins.', 'Eat less.'),
+    _t('Elli yakel\na9al,', 'Ramasse\nle moins.', 'Pick up\nless.'),
     _t('yerba7.', 'Gagne tout.', 'Win it all.'),
   );
   String get goodEvening => _t('3aslema', 'Bonsoir', 'Good evening');
@@ -56,8 +56,6 @@ class Strings {
   String get yourScore => _t('Nou9atek', 'Ton score', 'Your score');
   String get yourPlace => _t('Blastek', 'Ta place', 'Your place');
   String get theModes => _t('El 5 modes', 'Les 5 modes', 'The 5 modes');
-  String get createHint =>
-      _t('Ab3ath code l s7abek', 'Invite avec un code', 'Invite with a code');
   String get joinHint => _t('3andek code?', 'Tu as un code ?', 'Got a code?');
 
   String get rulesTab => _t('9awa3ed', 'Règles', 'Rules');
@@ -90,8 +88,8 @@ class Strings {
   String get placesTitle => _t('Blayesek', 'Tes places', 'Your places');
   String get eatenByMode => _t(
     'Nou9at fi kol mode (moyenne)',
-    'Points mangés par mode, en moyenne',
-    'Average points eaten per mode',
+    'Points ramassés par mode, en moyenne',
+    'Average points picked up per mode',
   );
   String get history => _t('Historique', 'Historique', 'History');
   String get online => _t('Online', 'En ligne', 'Online');
@@ -148,8 +146,7 @@ class Strings {
     ThemeMode.light => _t('Fete7', 'Clair', 'Light'),
     ThemeMode.dark => _t('Ghame9', 'Sombre', 'Dark'),
   };
-  String get playBots =>
-      _t('El3ab m3a 3 bots', 'Jouer contre 3 bots', 'Play against 3 bots');
+  String get play => _t('El3ab', 'Jouer', 'Play');
   String get opponents =>
       _t('El bots mta3 el partie', 'Tes adversaires', 'Your opponents');
   String get botLevel => _t('Niveau el bot', 'Niveau du bot', 'Bot level');
@@ -179,7 +176,15 @@ class Strings {
   String resumeRound(int n) =>
       _t('Tour $n / 20', 'Tour $n / 20', 'Round $n / 20');
   String get withFriends => _t('M3a s7abek', 'Avec des amis', 'With friends');
-  String get createRoom => _t('A3mel room', 'Créer une table', 'Create a room');
+  String get createRoom =>
+      _t('A3mel room', 'Créer une table', 'Create a table');
+  String get inviteFriends =>
+      _t('Esta3di s7abek', 'Inviter des amis', 'Invite friends');
+  String get inviteFriendsHint => _t(
+    'Yodkhlou b code, wel bots yekhdhou el blayes el fergha.',
+    'Ils entrent avec un code, et les bots prennent les places libres.',
+    'They join with a code, and bots take the open seats.',
+  );
   String get joinRoom => _t('Odkhel l room', 'Rejoindre', 'Join a room');
   String get join => _t('Odkhel', 'Rejoindre', 'Join');
   String get roomCode => _t('Code el room', 'Code de la table', 'Room code');
@@ -743,21 +748,22 @@ class Strings {
     'You chose: ${mode(m)}',
   );
   String get yourTurn => _t('Dawrek', 'À toi', 'Your turn');
-  String get takeAll => _t('Koul el kol', 'Tout manger', 'Take all');
+  String get takeAll => _t('Koul el kol', 'Tout ramasser', 'Pick up all');
   String get takeAllTitle =>
-      _t('Takel el kol?', 'Tout manger ?', 'Take everything?');
+      _t('Takel el kol?', 'Tout ramasser ?', 'Pick up everything?');
   String takeAllBody(int n) => _t(
     'Mazel tnajem ma takelch el kol. Ken tkammel, el cartes el kol lik: '
         '+${points(n)}.',
     'Tu peux encore éviter des cartes. Si tu continues, toutes les cartes '
         'restantes sont pour toi : +${points(n)}.',
-    'You may still avoid some cards. If you go on, you take every card that '
-        'is left: +${points(n)}.',
+    'You may still avoid some cards. If you go on, you pick up every card '
+        'that is left: +${points(n)}.',
   );
   String turnOf(String name) =>
       _t('Dawr $name', 'Au tour de $name', '$name\'s turn');
-  String eats(String name) => _t('$name kla', '$name mange', '$name eats');
-  String get youEat => _t('Klit', 'Tu manges', 'You eat');
+  String eats(String name) =>
+      _t('$name kla', '$name ramasse', '$name picks up');
+  String get youEat => _t('Klit', 'Tu ramasses', 'You pick up');
   String mustFollow(Suit s) => _t(
     'Lezem tal3eb ${suit(s)}',
     'Tu dois jouer ${suit(s)}',
@@ -824,23 +830,23 @@ class Strings {
   String modeHint(GameMode m) => switch (m) {
     GameMode.dineri => _t(
       'Ma tekelch dineri: 10 el wa7da',
-      'Ne mange aucun carreau : 10 chacun',
-      'Eat no diamonds: 10 each',
+      'Ne ramasse aucun carreau : 10 chacun',
+      'Pick up no diamonds: 10 each',
     ),
     GameMode.king => _t(
       'Ma tekelch R 9alb ahmer: 75',
-      'Ne mange pas le roi de cœur : 75',
-      'Do not eat the king of hearts: 75',
+      'Ne ramasse pas le roi de cœur : 75',
+      'Do not pick up the king of hearts: 75',
     ),
     GameMode.dames => _t(
       'Ma tekelch el dames: 25 el wa7da',
-      'Ne mange aucune dame : 25 chacune',
-      'Eat no queens: 25 each',
+      'Ne ramasse aucune dame : 25 chacune',
+      'Pick up no queens: 25 each',
     ),
     GameMode.last => _t(
       'Ma tekelch ekher 4 cartes: 100',
-      'Ne mange pas le dernier pli : 100',
-      'Do not eat the last 4 cards: 100',
+      'Ne ramasse pas le dernier pli : 100',
+      'Do not pick up the last 4 cards: 100',
     ),
     GameMode.generale => _t(
       'El 4 modes lkol m3a b3adhhom',
@@ -889,11 +895,11 @@ class Strings {
             'cartes, w moulaha yebda elli ba3dha.',
         'Chacun a 8 cartes. Il faut jouer la couleur demandée. Si tu n\'en as '
             'pas, joue ce que tu veux. La plus forte carte de la couleur '
-            'demandée mange les 4 cartes, et son joueur commence le pli '
+            'demandée ramasse les 4 cartes, et son joueur commence le pli '
             'suivant.',
         'Everyone has 8 cards. You must follow the suit that was led. If you '
-            'cannot, play anything. The highest card of that suit eats the 4 '
-            'cards, and its player leads next.',
+            'cannot, play anything. The highest card of that suit picks up '
+            'the 4 cards, and its player leads next.',
       ),
     ),
     (_t('Tartib el cartes', 'Ordre des cartes', 'Card order'), rankOrder),

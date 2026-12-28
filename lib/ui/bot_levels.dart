@@ -79,83 +79,60 @@ class Opponents extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = Strings.of(context);
-    final stacked = AppTokens.stacked(context);
-    final tiles = [
-      for (final (bot, place) in [
-        (2, s.onTheLeft),
-        (1, s.across),
-        (0, s.onTheRight),
-      ])
-        LevelMenu(
-          level: levels[bot],
-          onChanged: (level) => onChanged(bot, level),
-          child: _Opponent(place, levels[bot], wide: stacked),
-        ),
-    ];
-    if (stacked) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: AppTokens.sm,
-        children: tiles,
-      );
-    }
-    return Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: AppTokens.sm,
-      children: [for (final tile in tiles) Expanded(child: tile)],
+      children: [
+        for (final (bot, place) in [
+          (2, s.onTheLeft),
+          (1, s.across),
+          (0, s.onTheRight),
+        ])
+          LevelMenu(
+            level: levels[bot],
+            onChanged: (level) => onChanged(bot, level),
+            child: _Opponent(place, levels[bot]),
+          ),
+      ],
     );
   }
 }
 
 class _Opponent extends StatelessWidget {
-  const _Opponent(this.place, this.level, {required this.wide});
+  const _Opponent(this.place, this.level);
   final String place;
   final BotLevel level;
-  final bool wide;
 
   @override
-  Widget build(BuildContext context) {
-    final s = Strings.of(context);
-    final icon = ExcludeSemantics(child: BotIcon(size: 30, level: level));
-    final texts = Column(
-      crossAxisAlignment: wide
-          ? CrossAxisAlignment.start
-          : CrossAxisAlignment.center,
-      children: [
-        Text(
-          place,
-          style: context.text.bodySmall!.copyWith(
-            color: context.colors.onSurfaceVariant,
-          ),
-        ),
-        const SizedBox(height: 2),
-        LevelLabel(s.level(level)),
-      ],
-    );
-    return MergeSemantics(
-      child: Panel(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppTokens.sm,
-          vertical: AppTokens.md,
-        ),
-        child: wide
-            ? Row(
-                children: [
-                  const SizedBox(width: AppTokens.sm),
-                  icon,
-                  const SizedBox(width: AppTokens.base),
-                  Expanded(child: texts),
-                ],
-              )
-            : Column(
-                children: [
-                  icon,
-                  const SizedBox(height: AppTokens.sm),
-                  texts,
-                ],
-              ),
+  Widget build(BuildContext context) => MergeSemantics(
+    child: Panel(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppTokens.base,
+        vertical: AppTokens.md,
       ),
-    );
-  }
+      child: Row(
+        children: [
+          ExcludeSemantics(child: BotIcon(size: 30, level: level)),
+          const SizedBox(width: AppTokens.base),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  place,
+                  style: context.text.bodySmall!.copyWith(
+                    color: context.colors.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                LevelLabel(Strings.of(context).level(level)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 /// A level that can be changed.

@@ -244,11 +244,11 @@ void main() {
       await loadLogo(tester);
       await tester.pump();
       await shoot(tester, 'take-all');
-      await tester.tap(find.text('Take all'));
+      await tester.tap(find.text('Pick up all'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       expect(s.view!.phase, Phase.roundDone);
-      expect(find.text('Take all'), findsNothing);
+      expect(find.text('Pick up all'), findsNothing);
       expect(find.text('Next round'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
       s.dispose();
@@ -261,7 +261,7 @@ void main() {
       await loadLogo(tester);
       await tester.pump();
       await shoot(tester, 'take-all-uncertain');
-      await tester.tap(find.text('Take all'));
+      await tester.tap(find.text('Pick up all'));
       await tester.pumpAndSettle();
       expect(find.textContaining('+75 points'), findsOneWidget);
       await shoot(tester, 'take-all-confirm');
@@ -270,9 +270,9 @@ void main() {
       expect(s.view!.phase, Phase.playing);
       expect(s.view!.hand, hasLength(6));
 
-      await tester.tap(find.text('Take all'));
+      await tester.tap(find.text('Pick up all'));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'Take all'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Pick up all'));
       await tester.pumpAndSettle();
       expect(s.view!.phase, Phase.roundDone);
       expect(s.view!.history.last.points, [75, 0, 0, 0]);
@@ -283,7 +283,7 @@ void main() {
     testWidgets('is absent out of turn', (tester) async {
       final s = await show(tester, game(aces, seat: 1));
       expect(s.view!.myTurn, isFalse);
-      expect(find.text('Take all'), findsNothing);
+      expect(find.text('Pick up all'), findsNothing);
       await tester.pumpWidget(const SizedBox());
       s.dispose();
     });

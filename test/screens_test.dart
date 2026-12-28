@@ -34,7 +34,10 @@ void main() {
     await tester.tap(find.text('Home'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Hamma'), findsOneWidget);
-    await tester.tap(find.text('El3ab m3a 3 bots'));
+    await tester.tap(find.text('El3ab'));
+    await tester.pumpAndSettle();
+    expect(find.text('A3mel room'), findsOneWidget);
+    await tester.tap(find.text('Ebda'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     expect(settings.savedGame, isNotNull);

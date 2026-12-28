@@ -20,8 +20,8 @@ import '../social.dart';
 import '../stats.dart';
 import '../updater.dart';
 import 'account_view.dart';
-import 'bot_levels.dart';
 import 'card_widgets.dart';
+import 'create_table.dart';
 import 'friend_chat.dart';
 import 'friends_view.dart';
 import 'game_screen.dart';
@@ -251,10 +251,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         : VoiceRoom(session, WebRtcEngine());
     _playing = session;
     widget.social?.cover(covered: true);
-    await Navigator.of(context).push(
+    // The game takes the place of the page that started it.
+    await Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute<void>(
         builder: (_) => GameScreen(session, voice: voice),
       ),
+      (route) => !CreateTableScreen.replacedByGame(route),
     );
     _playing = null;
     widget.social?.cover(covered: false);
@@ -287,6 +289,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
     return answer ?? false;
   }
+
+  void _createTable(Strings s) => Navigator.of(context).push(
+    CreateTableScreen.route(
+      settings: settings,
+      onStart: () => _playBots(s),
+      onInvite: () => _createRoom(s),
+    ),
+  );
 
   Future<void> _playBots(Strings s) async {
     if (!await _mayReplaceSaved(s)) return;
@@ -404,9 +414,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   child: _HomeTab(
                     settings,
                     updater: widget.updater,
-                    onPlay: () => _playBots(s),
+                    onPlay: () => _createTable(s),
                     onResume: _resume,
-                    onCreate: () => _createRoom(s),
                     onJoin: () => _joinRoom(s),
                     onProfile: () => setState(() => _tab = _settingsTab),
                   ),
@@ -451,14 +460,13 @@ class _HomeTab extends StatelessWidget {
     required this.updater,
     required this.onPlay,
     required this.onResume,
-    required this.onCreate,
     required this.onJoin,
     required this.onProfile,
   });
 
   final Settings settings;
   final Updater? updater;
-  final VoidCallback onPlay, onResume, onCreate, onJoin, onProfile;
+  final VoidCallback onPlay, onResume, onJoin, onProfile;
 
   @override
   Widget build(BuildContext context) {
@@ -466,20 +474,6 @@ class _HomeTab extends StatelessWidget {
     final saved = settings.savedGame;
     final canResume =
         saved != null && (saved['code'] == null || OnlineConfig.isReady);
-    final friends = [
-      _FriendTile(
-        icon: Icons.add_rounded,
-        title: s.createRoom,
-        hint: s.createHint,
-        onTap: OnlineConfig.isReady ? onCreate : null,
-      ),
-      _FriendTile(
-        icon: Icons.login_rounded,
-        title: s.joinRoom,
-        hint: s.joinHint,
-        onTap: OnlineConfig.isReady ? onJoin : null,
-      ),
-    ];
     return ListView(
       padding: const EdgeInsets.fromLTRB(
         AppTokens.base,
@@ -495,28 +489,12 @@ class _HomeTab extends StatelessWidget {
           onResume: canResume ? onResume : null,
           onProfile: onProfile,
         ),
-        SectionLabel(s.opponents),
-        Opponents(settings.botLevels, onChanged: settings.setBotLevel),
         if (canResume) ...[
           SectionLabel(s.inProgress),
           _SavedGame(saved, onTap: onResume),
         ],
         SectionLabel(s.withFriends),
-        if (AppTokens.stacked(context)) ...[
-          friends[0],
-          const SizedBox(height: AppTokens.md),
-          friends[1],
-        ] else
-          IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(child: friends[0]),
-                const SizedBox(width: AppTokens.md),
-                Expanded(child: friends[1]),
-              ],
-            ),
-          ),
+        _JoinTile(onTap: OnlineConfig.isReady ? onJoin : null),
         if (!OnlineConfig.isReady) ...[
           const SizedBox(height: AppTokens.sm),
           Text(
@@ -646,9 +624,7 @@ class _Hero extends StatelessWidget {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Flexible(
-                              child: Text(
-                                onResume == null ? s.playBots : s.resume,
-                              ),
+                              child: Text(onResume == null ? s.play : s.resume),
                             ),
                             const SizedBox(width: AppTokens.md),
                             const Icon(Icons.arrow_forward_rounded, size: 20),
@@ -760,45 +736,49 @@ class _SavedGame extends StatelessWidget {
   }
 }
 
-class _FriendTile extends StatelessWidget {
-  const _FriendTile({
-    required this.icon,
-    required this.title,
-    required this.hint,
-    required this.onTap,
-  });
-  final IconData icon;
-  final String title, hint;
+/// Asks for the code of a friend's table.
+class _JoinTile extends StatelessWidget {
+  const _JoinTile({required this.onTap});
 
   /// Null while online play is not set up.
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    enabled: onTap != null,
-    child: Opacity(
-      opacity: onTap == null ? 0.5 : 1,
-      child: Panel(
-        onTap: onTap,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icon, color: context.colors.primary, size: 26),
-            const SizedBox(height: AppTokens.md),
-            Text(title, style: context.text.titleMedium),
-            const SizedBox(height: 2),
-            Text(
-              hint,
-              style: context.text.bodySmall!.copyWith(
-                color: context.colors.onSurfaceVariant,
+  Widget build(BuildContext context) {
+    final s = Strings.of(context);
+    return Semantics(
+      button: true,
+      enabled: onTap != null,
+      child: Opacity(
+        opacity: onTap == null ? 0.5 : 1,
+        child: Panel(
+          onTap: onTap,
+          child: Row(
+            children: [
+              Icon(Icons.login_rounded, color: context.colors.primary),
+              const SizedBox(width: AppTokens.base),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(s.joinRoom, style: context.text.titleMedium),
+                    const SizedBox(height: 2),
+                    Text(
+                      s.joinHint,
+                      style: context.text.bodySmall!.copyWith(
+                        color: context.colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+              Icon(Icons.chevron_right_rounded, color: context.colors.primary),
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// Average with its curve, share of wins, and the two counts.

@@ -155,7 +155,7 @@ void main() {
     });
   });
 
-  testWidgets('no Take all for a card that is played by itself', (
+  testWidgets('no Pick up all for a card that is played by itself', (
     tester,
   ) async {
     phone(tester);
@@ -167,7 +167,7 @@ void main() {
       await tester.pumpWidget(table(s, AppLanguage.english));
       await tester.pump(const Duration(milliseconds: 300));
       expect(s.view!.myTurn, isTrue);
-      expect(find.text('Take all'), found);
+      expect(find.text('Pick up all'), found);
       await tester.pumpWidget(const SizedBox());
       s.dispose();
     }

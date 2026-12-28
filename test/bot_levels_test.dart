@@ -13,6 +13,7 @@ import 'package:yakel/session/session.dart';
 import 'package:yakel/session/transport.dart';
 import 'package:yakel/settings.dart';
 import 'package:yakel/ui/bot_levels.dart';
+import 'package:yakel/ui/create_table.dart';
 import 'package:yakel/ui/strings.dart';
 
 import 'support.dart';
@@ -229,7 +230,7 @@ void main() {
     });
   });
 
-  testWidgets('home: each bot gets its own level, which is remembered', (
+  testWidgets('new table: each bot gets its own level, which is remembered', (
     tester,
   ) async {
     phone(tester);
@@ -240,6 +241,9 @@ void main() {
     await tester.pumpWidget(
       RepaintBoundary(key: shotKey, child: YakelApp(settings)),
     );
+    await tester.pumpAndSettle();
+    expect(find.byType(Opponents), findsNothing);
+    await tester.tap(find.text('Play'));
     await tester.pumpAndSettle();
     expect(find.text('Medium'), findsNWidgets(3));
 
@@ -255,16 +259,18 @@ void main() {
 
     await choose('Right', 'Hell');
     await choose('Left', 'Easy');
-    await shoot(tester, 'levels-home');
+    await shoot(tester, 'levels-new-table');
     const chosen = [BotLevel.hell, BotLevel.medium, BotLevel.easy];
     expect(settings.botLevels, chosen);
     expect(Settings(prefs).botLevels, chosen);
 
-    // The list only keeps what is on screen.
-    await tester.drag(find.byType(Opponents), const Offset(0, 900));
+    // Going back keeps them too.
+    await tester.pageBack();
     await tester.pumpAndSettle();
-    await shoot(tester, 'levels-home-top');
-    await tester.tap(find.text('Play against 3 bots'));
+    await tester.tap(find.text('Play'));
+    await tester.pumpAndSettle();
+    expect(find.text('Hell'), findsOneWidget);
+    await tester.tap(find.text('Start'));
     await tester.pump();
     await dealt(tester);
     await shoot(tester, 'levels-table');
@@ -279,6 +285,19 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     await tester.tap(find.text('Leave').last);
     await tester.pumpAndSettle();
+    // Home, not the page the game was started from.
+    expect(find.byType(CreateTableScreen), findsNothing);
+    expect(find.text('Resume game'), findsOneWidget);
+
+    // Another game asks first, and staying keeps the page.
+    await tester.tap(find.byTooltip('New game'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Start'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.byType(CreateTableScreen), findsOneWidget);
+    expect(settings.savedGame, isNotNull);
   });
 
   testWidgets('unknown stored levels are medium', (tester) async {
@@ -298,7 +317,7 @@ void main() {
     (const Size(360, 720), 1.0),
     (const Size(360, 720), 2.0),
   ]) {
-    testWidgets('lobby and home fit: ${size.width}, text $text', (
+    testWidgets('lobby, home and new table fit: ${size.width}, text $text', (
       tester,
     ) async {
       phone(tester, size: size);
@@ -341,13 +360,24 @@ void main() {
           RepaintBoundary(key: shotKey, child: YakelApp(settings)),
         );
         await tester.pump();
+        await shoot(tester, 'levels-home-$tag-${language.name}');
         await tester.scrollUntilVisible(
-          find.byType(Opponents),
+          find.text(s.joinRoom),
           80,
           scrollable: find.byType(Scrollable).first,
         );
         await tester.pump();
-        await shoot(tester, 'levels-home-$tag-${language.name}');
+        await shoot(tester, 'levels-join-$tag-${language.name}');
+        await tester.scrollUntilVisible(
+          find.text(s.play),
+          -80,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(s.play));
+        await tester.pumpAndSettle();
+        expect(find.text(s.start).hitTestable(), findsOneWidget);
+        await shoot(tester, 'levels-new-$tag-${language.name}');
         await tester.pumpWidget(const SizedBox());
       }
     });
